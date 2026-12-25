@@ -475,15 +475,30 @@ class LiveDisplay{
 class TargetSync{
   constructor(timeoutMs=2000,graceMs=600,retryMs=150,goneMs=300){this.goneMs=goneMs;this.timeoutMs=timeoutMs;this.graceMs=graceMs;this.retryMs=retryMs;this.acked=null;this.pending=null;this.n=0;this.lastTry=-Infinity;this.timeouts=0;this.failures=0;this.gone=null;this.cancelled=null;}
   key(s,id){return JSON.stringify([s?.stats?.instance??null,s?.frame?.epoch??null,id]);}
-  forget(){this.acked=null;this.gone=null;this.cancelled=null;}
+  forget(s,id){
+    this.acked=null;this.gone=null;this.cancelled=null;
+    // Bind every attempt to the frame at the operator click, even if the first send
+    // happens on a later animation tick. A delayed response cannot confirm a new click.
+    this.pending=null;
+    this.click=s?.stats?.capabilities?.mount==='vehicle'?{key:this.key(s,id),seq:s.frame?.seq}:null;
+  }
   // A request to send now ({token,id,instance,epoch,track}), or null.
   next(s,id,now){
-    if(this.pending&&now-this.pending.t>=this.timeoutMs){this.pending=null;this.timeouts++;}
+    if(this.pending&&now-this.pending.t>=this.timeoutMs){
+      if(this.pending.vehicle)this.cancelled=this.pending.key;
+      this.pending=null;this.timeouts++;
+    }
     if(id===null||id===undefined||!s)return null;
     const instance=s.stats?.instance,epoch=s.frame?.epoch;
     if(typeof instance!=='string'||!instance||typeof epoch!=='string'||!epoch)return null;
     const key=this.key(s,id);
     if(this.acked&&this.acked.key===key)return null;
+    const vehicle=s.stats?.capabilities?.mount==='vehicle';
+    if(vehicle||this.click){
+      if(!vehicle||this.click?.key!==key||!Number.isSafeInteger(this.click.seq)){
+        this.cancelled=key;return null;
+      }
+    }
     // A click is about the person seen then. Once they have been out of view, whoever carries the
     // number next needs a new click: the old request is dropped instead of delivered late.
     const track=(s.tracks||[]).find(t=>t.id===id&&!t.coasting&&t.label==='person');
@@ -491,14 +506,16 @@ class TargetSync{
     if(this.gone?.key===key&&now-this.gone.t>this.goneMs)this.cancelled=key;
     this.gone=null;
     if(this.cancelled===key||this.pending||now-this.lastTry<this.retryMs)return null;
-    this.pending={token:++this.n,key,t:now};this.lastTry=now;
-    return {token:this.pending.token,id,instance,epoch,track};
+    // A vehicle click is single-use. A failed or timed-out request needs a new click.
+    const clickSeq=this.click?.seq;
+    this.pending={token:++this.n,key,t:now,vehicle};this.lastTry=now;
+    return {token:this.pending.token,id,instance,epoch,track,clickSeq};
   }
   // Outcome of the request with this token. Returns true only when it confirmed something.
   done(token,ok,now){
     if(!this.pending||this.pending.token!==token)return false;
     const p=this.pending;this.pending=null;
-    if(!ok){this.failures++;return false;}
+    if(!ok){if(p.vehicle)this.cancelled=p.key;this.failures++;return false;}
     this.acked={key:p.key,t:now};return true;
   }
   // 'idle' | 'unsynced' | 'pending' | 'synced' | 'displaced' | 'cancelled'

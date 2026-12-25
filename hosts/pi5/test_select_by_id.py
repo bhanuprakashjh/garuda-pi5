@@ -60,3 +60,24 @@ def test_prune_unmatched_bounds_reattachment_by_capture_time():
     for bad in (9.0,float('nan'),float('inf'),None,True):               # backwards or unusable clock: nothing is trusted
         assert prune_unmatched([a],{1:10.0},bad,0.5)==[]
     assert [t.track_id for t in prune_unmatched([new],{},float('nan'),0.5)]==[3]   # a brand-new track has no history to distrust
+
+
+def test_vehicle_requires_the_original_observation_and_unbroken_visibility():
+    from mono_state import click_frames
+    s = state()
+    req = q(**dict(GOOD, id=7, click_seq=41))
+    def publish(seq, t, tracks):
+        frames = click_frames(s, s["frame_epoch"], seq, t, tracks)
+        s.update(t=t, frame_seq=seq, tracks_full=tracks, click_frames=frames)
+    tracks = s["tracks_full"]
+    publish(41, 100., tracks)
+    publish(42, 100.05, tracks)
+    assert select_by_id(s, "proc", req, 100.06, vehicle=True)[0]
+    assert not select_by_id(s, "proc", q(**dict(GOOD, id=7)), 100.06, vehicle=True)[0]
+    assert not select_by_id(s, "proc", req, 100.31, vehicle=True)[0]
+    assert not select_by_id(s, "proc", req, 100.06, vehicle=False)[0]
+    publish(43, 100.1, tracks[1:])
+    publish(44, 100.15, tracks)
+    assert not select_by_id(s, "proc", req, 100.16, vehicle=True)[0]
+    req["click_seq"] = ["44"]
+    assert select_by_id(s, "proc", req, 100.16, vehicle=True)[0]

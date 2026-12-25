@@ -533,6 +533,9 @@ def visible(snap):
 def aboard(mono):
     """The camera on the vehicle, one person selected through the page's own route, real time."""
     g, det = mono, mono.det_under_test
+    # A previous test can spend time without generating frames. Start this live-clock
+    # case at the current time, preserving monotonicity across the shared fake camera.
+    CLOCK["t"] = max(CLOCK["t"] or 0, time.monotonic())
     server = g.ThreadingHTTPServer(("127.0.0.1", 0), g.make_handler())
     threading.Thread(target=server.serve_forever, daemon=True).start()
     url = f"http://127.0.0.1:{server.server_port}"
@@ -550,11 +553,24 @@ def aboard(mono):
         def frames(self, count):
             return [self.frame() for _ in range(count)]
 
-        def click(self, tid):
-            s = self.frame()
+        def request(self, tid, s):
             q = f"id={tid}&epoch={s['frame']['epoch']}&instance={s['stats']['instance']}"
-            with _urlopen(url + "/api/select_track?" + q, data=b"", timeout=2) as r:
-                assert _json.load(r)["ok"]
+            if s["stats"]["capabilities"]["mount"] == "vehicle":
+                q += f"&click_seq={s['frame']['seq']}"
+            return "/api/select_track?" + q
+
+        def post(self, route):
+            from urllib.error import HTTPError
+            try:
+                with _urlopen(url + route, data=b"", timeout=2) as r:
+                    return _json.load(r)
+            except HTTPError as exc:
+                with exc:
+                    assert exc.code == 409
+                    return _json.load(exc)
+
+        def click(self, tid):
+            assert self.post(self.request(tid, self.frame()))["ok"]
 
     def start(reid):
         g._reid["model"] = FakeReid() if reid else None
@@ -713,3 +729,33 @@ def test_depth_http_views_identify_the_displayed_pair_and_its_age(mono, monkeypa
         finally:
             server.shutdown()
             thread.join()
+
+
+@pytest.mark.parametrize("reid", [False, True])
+def test_click_in_flight_during_a_second_loss(aboard, reid):
+    _, det, start = aboard
+    page, tid = start(reid)
+    det.empty = True
+    page.frames(6)
+    det.empty = False
+    shown = page.frames(9)[-1]
+    assert not shown["onboard"]["valid"] and shown["stats"]["identity"]["needs_operator"]
+    delayed = page.request(tid, shown)
+    det.empty = True
+    page.frames(6)
+    det.empty = False
+    back = page.frames(2)[-1]
+    assert visible(back) == [tid] and back["stats"]["identity"]["needs_operator"]
+    assert page.post(delayed) == {"ok": False, "reason": "fresh_click_required"}
+    assert not page.post("/api/mono_click?x=620&y=360")["ok"]
+    assert not any(s["onboard"]["valid"] for s in page.frames(3))
+    page.click(tid)
+    assert page.frames(3)[-1]["onboard"]["valid"]
+
+
+def test_vehicle_click_is_consumed_once(aboard):
+    _, _, start = aboard
+    page, tid = start(False)
+    click = page.request(tid, page.frame())
+    assert page.post(click)["ok"]
+    assert not page.post(click)["ok"]

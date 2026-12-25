@@ -194,7 +194,25 @@ def _iou_xywh(ax, ay, aw, ah, bx, by, bw, bh):
 SELECT_MAX_AGE_S = 0.7      # same bound the display uses for "fresh" observations
 
 
-def select_by_id(state: dict, instance: str, query: dict, now: float, max_age_s: float = SELECT_MAX_AGE_S):
+# A fresh state cannot make a stale click valid. Keep only recent vehicle frames and the
+# people continuously visible since each. A single missed observation invalidates a
+# pending click, independently of the grace period for an already confirmed track.
+CLICK_WINDOW_S = 0.30
+
+
+def click_frames(state, epoch, seq, captured, tracks):
+    visible = frozenset(int(t[0]) for t in tracks
+                        if t[1] == "person" and not (len(t) > 7 and t[7]))
+    history = state.get("click_frames", {}) if epoch == state.get("frame_epoch") else {}
+    frames = {key: (stamp, ids & visible) for key, (stamp, ids) in history.items()
+              if 0 < captured - stamp <= CLICK_WINDOW_S and ids & visible}
+    if visible:
+        frames[str(seq)] = (captured, visible)
+    return frames
+
+
+def select_by_id(state: dict, instance: str, query: dict, now: float, max_age_s: float = SELECT_MAX_AGE_S,
+                 *, vehicle=False):
     """Exact-ID selection check against one published state. Pure; the caller holds the
     state lock and applies the result, so check and selection are one atomic step.
     query is parse_qs output. Returns (True, selection) or (False, {"ok": False, "reason"}).
@@ -208,7 +226,10 @@ def select_by_id(state: dict, instance: str, query: dict, now: float, max_age_s:
         return v[0] if isinstance(v, list) and len(v) == 1 else None
     def refuse(reason):
         return False, {"ok": False, "reason": reason}
-    if set(query) - {"id", "epoch", "instance"}:
+    allowed = {"id", "epoch", "instance"}
+    if vehicle:
+        allowed.add("click_seq")
+    if set(query) - allowed:
         return refuse("unknown_parameter")
     raw, epoch, wanted = one("id"), one("epoch"), one("instance")
     if raw is None or epoch is None or wanted is None or not raw.isdigit() or len(raw) > 12:
@@ -229,6 +250,10 @@ def select_by_id(state: dict, instance: str, query: dict, now: float, max_age_s:
         return refuse("track_not_present")
     if len(track) > 7 and track[7]:
         return refuse("track_coasting")
+    if vehicle:
+        clicked = state.get("click_frames", {}).get(one("click_seq"))
+        if not clicked or tid not in clicked[1] or not 0 <= now - clicked[0] <= CLICK_WINDOW_S:
+            return refuse("fresh_click_required")
     return True, {"ok": True, "id": tid, "label": track[1], "epoch": epoch, "instance": instance,
                   "seq": state["frame_seq"]}
 

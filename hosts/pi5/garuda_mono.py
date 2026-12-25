@@ -25,7 +25,7 @@ from hailo_yolo_world import HailoYoloWorld, N_SLOTS, embed_prompts, set_prompt_
 from hailo_yolo_pose import HailoYoloPose
 from bytetrack import ByteTracker
 from mono_wait import parse_after, event_stream, WAIT_LIMIT_S
-from mono_state import mount_setting, onboard_obs, recovery_setting, build_snapshot, capabilities, attach_kpts, select_by_id, select_track, positive_range, range_valid, prune_unmatched, note_matched
+from mono_state import click_frames, mount_setting, onboard_obs, recovery_setting, build_snapshot, capabilities, attach_kpts, select_by_id, select_track, positive_range, range_valid, prune_unmatched, note_matched
 from mono_demo import asset as demo_asset
 from mono_appearance import describe_people
 from mono_faces import FaceWorker
@@ -83,6 +83,7 @@ def _set_mount(value):
     A person the camera re-found by itself is not carried over to a mount that needs an operator."""
     if recovery_setting(RECOVERY, value) != recovery_setting(RECOVERY, _mount["value"]):
         _operator_select(None, False)
+    _state.pop("click_frames", None)
     _mount.update(value=value, gen=_mount["gen"] + 1)
     _onboard.reset()
     _transmit.off("camera mount changed")
@@ -120,6 +121,7 @@ _lockid = {"id": None, "pinned": False, "gen": 0}                 # gen counts o
 def _operator_select(tid, pinned):
     """Every selection change that is not the identity owner following the same person.
     Caller holds _lock."""
+    _state.pop("click_frames", None)  # consume any older click, including requests still in flight
     _lockid.update(id=tid, pinned=pinned, gen=_lockid["gen"] + 1)
     _state["onboard"] = None        # the published vehicle command belonged to the old selection
     _onboard.reset()                 # and so does the limiter's memory
@@ -644,6 +646,9 @@ def loop(det, engines):
                 if onboard is not None:
                     _onboard.reset()                    # computed across a mount change: never installed
                 onboard = None
+            if _mount["value"] == "vehicle" and _mount["gen"] == mount_gen:
+                _state["click_frames"] = click_frames(_state, f"{capture_epoch}:{cur_gen}", seq,
+                                                      capture_t, tracks_full)
             _state.update(stereo=stereo, onboard=onboard)
             _state.update(raw=raw, bbox=ebbox, conf=econf, count=len(alive), t=capture_t,
                           frame_seq=seq, frame_source=capture_source, pair_key=pair_key if (OAK_PAIR or OAK_BOX) else None, lock_id=locked.track_id if locked else lid,
@@ -1035,7 +1040,10 @@ def make_handler():
                         best_key, picked = key, (tid, lbl)
                 if picked is not None:
                     with _lock:
-                        _operator_select(picked[0], True); _state["class"] = picked[1]
+                        if _mount["value"] == "vehicle":
+                            picked = None  # no display-frame provenance on the legacy coordinate route
+                        else:
+                            _operator_select(picked[0], True); _state["class"] = picked[1]
                 self._send(200, "application/json",
                            json.dumps({"ok": picked is not None, "class": picked[1] if picked else None}).encode())
             elif u.path == "/api/reid_record":    # bench: start a bounded identity recording; this machine only
@@ -1048,7 +1056,8 @@ def make_handler():
                     self._send(409, "application/json", json.dumps({"ok": False, "reason": str(e)}).encode())
             elif u.path == "/api/select_track":   # exact track ID, checked and applied under one lock
                 with _lock:                              # freshness, identity and the selection itself are one step
-                    ok, body = select_by_id(_state, INSTANCE, q, time.monotonic())
+                    ok, body = select_by_id(_state, INSTANCE, q, time.monotonic(),
+                                            vehicle=_mount["value"] == "vehicle")
                     if ok:
                         _operator_select(body["id"], True); _state["class"] = body["label"]
                 self._send(200 if ok else 409, "application/json", json.dumps(body).encode())

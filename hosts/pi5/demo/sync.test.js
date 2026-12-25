@@ -580,3 +580,27 @@ test('a timed-out HTTP command has unknown delivery',async()=>{
   p.els.land.onclick();await settle();
   assert.equal(p.ctx.window.garudaLab.state().lastFlightRequest.status,'delivery unknown');
 });
+
+test('vehicle selection retains the actual clicked frame and never falls back to coordinates',async()=>{
+  const urls=[],p=page(url=>{urls.push(url);return reply(404);});
+  const s=state(null);s.stats.capabilities={mount:'vehicle'};
+  assert.equal(p.sync.next(s,7,0),null);
+  p.sync.forget(s,7);
+  s.frame.seq=2;
+  const req=p.sync.next(s,7,10);assert.equal(req.clickSeq,1);
+  p.send(req);await settle();await settle();
+  assert.equal(urls.length,1);assert.match(urls[0],/&click_seq=1$/);
+  assert.equal(p.sync.status(s,7,100),'cancelled');
+  assert.equal(p.sync.next(s,7,500),null);
+  p.sync.forget(s,7);
+  assert.equal(p.sync.next(s,7,600).clickSeq,2);
+});
+test('a timed-out vehicle request and late reply cannot approve another frame',()=>{
+  const s=state(null),sync=new TargetSync();s.stats.capabilities={mount:'vehicle'};
+  sync.forget(s,7);const req=sync.next(s,7,10);
+  s.frame.seq=35;assert.equal(sync.next(s,7,2100),null);
+  assert.equal(sync.status(s,7,2100),'cancelled');
+  sync.forget(s,7);const second=sync.next(s,7,2150);
+  assert.equal(sync.done(req.token,true,2160),false);
+  assert.equal(sync.done(second.token,true,2170),true);
+});

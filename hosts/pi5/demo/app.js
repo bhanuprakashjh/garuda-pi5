@@ -31,7 +31,7 @@ function select(id){
   if(!S)return;const t=S.tracks.find(t=>t.id===id&&!t.coasting&&t.label==='person');if(!t)return;
   F.select(id,performance.now());trail=[];targetTrail=[];hadHold=false;
   // An explicit selection here always (re)asserts this display's target on the camera.
-  targetSync.forget();
+  targetSync.forget(S,id);
 }
 // Tell the camera which track this display follows, by exact track ID (policy and bookkeeping:
 // Garuda.TargetSync). A click by position could land on an overlapping box, so it is used only
@@ -39,8 +39,9 @@ function select(id){
 // picked nothing ({"ok":false}), so only a parsed body with ok===true counts as success.
 const targetSync=new Garuda.TargetSync();
 function sendTargetSync(req){const done=ok=>targetSync.done(req.token,ok,performance.now()),limit=()=>AbortSignal.timeout(1500);
-  fetch('/api/select_track?id='+req.id+'&epoch='+encodeURIComponent(req.epoch)+'&instance='+encodeURIComponent(req.instance),{method:'POST',signal:limit()})
-   .then(r=>{if(r.status!==404)return done(r.ok);
+  const bound=req.clickSeq!==undefined,frame=bound?'&click_seq='+req.clickSeq:'';
+  fetch('/api/select_track?id='+req.id+'&epoch='+encodeURIComponent(req.epoch)+'&instance='+encodeURIComponent(req.instance)+frame,{method:'POST',signal:limit()})
+   .then(r=>{if(bound||r.status!==404)return done(r.ok);
      return fetch('/api/mono_click?x='+(req.track.x+req.track.w/2)+'&y='+(req.track.y+req.track.h/2),{method:'POST',signal:limit()}).then(r2=>r2.ok?r2.json().then(body=>done(!!body&&body.ok===true)):done(false));})
    .catch(()=>done(false));}
 function clearCalibration(){cal=null;calSignature=null;savedCal=null;calPoints=null;localStorage.removeItem('garuda-floor-v1');$('calConfirm').hidden=true;$('calStatus').textContent='Schematic view. No metric position claim.';F.reset();trail=[];targetTrail=[];}
@@ -83,7 +84,7 @@ function updateUI(o,now){
   {const m=Garuda.mountOf(S),sel=$('mountSelect');if(document.activeElement!==sel)sel.value=m.mount;sel.disabled=m.locked||!!V;$('mountStatus').textContent=m.locked?'Set by the camera computer\'s configuration.':V?'Unlink the PX4 lab before changing the mount.':'';
    $('carryRecord').hidden=!O;$('carryRecord').disabled=m.recording;$('carryRecord').textContent=m.recording?'Recording… (numbers only)':'Record 2 min (numbers only)';}
   $('presentationNote').textContent=O?'Camera on the vehicle: the panel shows the turn and speed the camera computer would ask for. It is sent only where you choose under the panel, and only while a sender there is running; the fixed-camera PX4 lab link is not available in this mode.':V?'Linked to the PX4 lab: the buttons command the simulated PX4 vehicle. Hold replaces Pause. The signal-loss test is not available while linked.':'Signal-loss testing only interrupts this browser\'s simulation. Camera and inference continue. Each display has its own selected target and simulation.';
-  $('targetLabel').textContent=F.id===null?'Choose your target':'Selected '+(F.nameOf(F.id)||'person')+' #'+F.id+({displaced:' · camera is on another target — click your box to retake',cancelled:' · they left view before the camera accepted — click them again'}[targetSync.status(S,F.id,now)]||'');
+  $('targetLabel').textContent=F.id===null?'Choose your target':'Selected '+(F.nameOf(F.id)||'person')+' #'+F.id+({displaced:' · camera is on another target — click your box to retake',cancelled:' · selection expired or refused — click again'}[targetSync.status(S,F.id,now)]||'');
   const people=(S?.tracks||[]).filter(t=>t.label==='person'&&!t.coasting);
   const mark=t=>Garuda.trackMark(t.id,F.id,hints,idn).role,key=people.map(t=>t.id+(F.nameOf(t.id)||'')+mark(t)).join(',')+':'+F.id;
   if(key!==lastPeople){lastPeople=key;$('targets').replaceChildren();people.forEach(t=>{const b=document.createElement('button');b.textContent='#'+t.id+(F.nameOf(t.id)?' '+F.nameOf(t.id):'');b.className=mark(t);if(mark(t)==='proposed')b.textContent+=' · confirm';b.onclick=()=>select(t.id);$('targets').append(b);});}
