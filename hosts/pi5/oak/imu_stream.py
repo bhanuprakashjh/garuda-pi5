@@ -30,3 +30,30 @@ class IMUHistory:
             out[kind]=dict(s,received_hz=(s['samples']-1)/elapsed if elapsed>0 else None,
                            age_s=age,stale=not 0<=age<1)
         return out
+
+
+def start_raw(pipeline, dai):
+    imu = pipeline.create(dai.node.IMU)
+    imu.enableIMUSensor([dai.IMUSensor.ACCELEROMETER_RAW, dai.IMUSensor.GYROSCOPE_RAW], 400)
+    imu.setBatchReportThreshold(5)
+    imu.setMaxBatchReports(40)
+    return imu.out.createOutputQueue(maxSize=64, blocking=False)
+
+
+def drain_raw(queue, owner, recorder=None):
+    import time
+    for _ in range(8):
+        message = queue.tryGet()
+        if message is None:
+            break
+        with owner.condition:
+            h = owner.imu_history
+            if h is None:
+                continue
+            for packet in message.packets:
+                for kind, report in (("accel", packet.acceleroMeter), ("gyro", packet.gyroscope)):
+                    if h.stats.get(kind, {}).get("last_seq") == report.sequence:
+                        continue
+                    h.add(kind, report, time.monotonic_ns())
+                    if recorder is not None:
+                        recorder.imu(kind, report)

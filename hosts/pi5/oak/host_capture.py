@@ -9,7 +9,9 @@ from host_flow import Trace,LatestJob,TripleSelector,FrameRing,require_exclusive
 from pairing import Pairing,Frame
 
 
-def capture(owner,video=None,record_dir=None,stereo_hef=None,map_interval_ms=0,map_on_demand=False):
+def capture(owner,video=None,record_dir=None,stereo_hef=None,map_interval_ms=0,map_on_demand=False,
+            imu_enabled=False,vio_record=None):
+    recorder = None
     cv2.setNumThreads(2)
     s=owner.state;c=owner.condition;backend=None;model=None;thread=None
     jobs=LatestJob();selector=TripleSelector(rgb_skew_ns=33_333_333);trace=Trace();owner.server.trace=trace
@@ -110,10 +112,15 @@ def capture(owner,video=None,record_dir=None,stereo_hef=None,map_interval_ms=0,m
             lr=np.array(cal.getCameraExtrinsics(dai.CameraBoardSocket.CAM_B,dai.CameraBoardSocket.CAM_C,False,dai.LengthUnit.METER))
             la=np.array(cal.getCameraExtrinsics(dai.CameraBoardSocket.CAM_B,dai.CameraBoardSocket.CAM_A,False,dai.LengthUnit.METER))
             boot=Path('/proc/sys/kernel/random/boot_id').read_text().strip()
-            with c:s.update(stereo_enabled=True,imu_enabled=False,imu_config=None,rgb_undistorted=True,
+            with c:s.update(stereo_enabled=True,imu_enabled=imu_enabled,
+                imu_config=dict(accel_requested_hz=400,gyro_requested_hz=400,batch_threshold=5,max_batch_reports=40) if imu_enabled else None,rgb_undistorted=True,
                 usb=str(dev.getUsbSpeed()).split('.')[-1],depth_backend=backend_name,camera_compute='capture-and-encoding-only',
                 runtime_versions=dict(depthai=dai.__version__,opencv=cv2.__version__,numpy=np.__version__))
             with dai.Pipeline(dev) as pipeline:
+                imu_queue = None
+                if imu_enabled:
+                    from imu_stream import IMUHistory, start_raw, drain_raw
+                    imu_queue = start_raw(pipeline, dai)
                 queues={}
                 camera=None
                 for name,socket,size,typ in [('rgb',dai.CameraBoardSocket.CAM_A,(1280,720),dai.ImgFrame.Type.BGR888i),('left',dai.CameraBoardSocket.CAM_B,(640,400),dai.ImgFrame.Type.GRAY8),('right',dai.CameraBoardSocket.CAM_C,(640,400),dai.ImgFrame.Type.GRAY8)]:
@@ -133,6 +140,13 @@ def capture(owner,video=None,record_dir=None,stereo_hef=None,map_interval_ms=0,m
                     out.link(enc.input);video_queue=enc.bitstream.createOutputQueue(maxSize=4,blocking=False)
                 pipeline.start();ready_ns=None;start=time.monotonic();count=0
                 while pipeline.isRunning():
+                    if imu_queue is not None:
+                        drain_raw(imu_queue, owner, recorder)
+                    if recorder is not None and recorder.expired():
+                        result = recorder.finish()
+                        with c:
+                            s['vio_record'] = result
+                        recorder = None
                     if video_queue:
                         v=video_queue.tryGet()
                         if v is not None:
@@ -146,6 +160,8 @@ def capture(owner,video=None,record_dir=None,stereo_hef=None,map_interval_ms=0,m
                             received=True;dequeued=time.monotonic_ns()
                             packet=dict(seq=f.getSequenceNum(),device_ns=int(f.getTimestampDevice().total_seconds()*1e9),
                                 host_ns=int(f.getTimestamp().total_seconds()*1e9),dequeue_ns=dequeued,frame=f)
+                            if recorder is not None:
+                                recorder.frame(name, packet)
                             with c:owner.record_stream(name,f)
                             trace.add('dequeue',stream=name,**{k:v for k,v in packet.items() if k!='frame'})
                             if ready_ns and packet['host_ns']<ready_ns:
@@ -196,6 +212,13 @@ def capture(owner,video=None,record_dir=None,stereo_hef=None,map_interval_ms=0,m
                         owner.server.rgb_pairing=rgb_pairing
                         with c:owner.pairing=pairing;s.update(epoch=pairing.epoch,geometry=pairing.geometry,stereo_config=backend.metadata,source_hashes=sources)
                         if record_path:(record_path/'calibration.json').write_text(json.dumps(identity))
+                        if imu_enabled:
+                            with c:
+                                owner.imu_history = IMUHistory(pairing.epoch)
+                        if vio_record:
+                            from vio_record import Recorder, factory
+                            calibration = factory(dai,cal,matrices,distortions,lr,pairing.epoch,cid)
+                            recorder = Recorder(vio_record,calibration)
                         ready_ns=time.monotonic_ns();selector.clear();ring.clear();owner.server.box_depth=box_depth
                         trace.add('ready',host_ns=ready_ns,epoch=pairing.epoch,sources=sources)
                         thread=threading.Thread(target=worker,name='host-stereo-worker');thread.start()
@@ -216,3 +239,5 @@ def capture(owner,video=None,record_dir=None,stereo_hef=None,map_interval_ms=0,m
         if thread:thread.join()
         if model:model.close()
         if owner.video_link:owner.video_link.close()
+        if recorder is not None:
+            recorder.finish(interrupted=True)

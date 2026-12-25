@@ -622,7 +622,7 @@ def loop(det, engines):
         if _recorder.file is not None:                  # identity recording in progress (no pixels are stored)
             try:
                 _recorder.write(frame_record(seq, capture_t, locked.track_id if locked else lid, pinned, tracks_full, stereo,
-                                             _reid["embeddings"] if _reid.get("frame_seq") == seq else {}, appearances))
+                                             _reid["embeddings"] if _reid.get("frame_seq") == seq else {}, appearances, capture_ns=capture_ns))
             except Exception as e:
                 print("identity recorder error:", e); _recorder.close()
         if _shadow.file is not None:                    # carry-around recording in progress (no pixels are stored)

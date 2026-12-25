@@ -12,13 +12,21 @@ MAX_FRAMES = 6000
 LABEL = re.compile(r"^[a-z0-9-]{1,40}$")
 
 
-def frame_record(seq, capture_t, lock_id, pinned, tracks_full, stereo, embeddings, histograms):
+def frame_record(seq, capture_t, lock_id, pinned, tracks_full, stereo, embeddings, histograms, capture_ns=None):
     """Pure. tracks_full rows are (id, label, x, y, w, h, conf, coasting, ...)."""
     def r(v, n=4):
         return None if v is None else round(float(v), n)
     st = stereo or {}
+    # The detector sequence is distinct from the sequence on the OAK.
+    pair = st.get("pair")
+    extra = {}
+    if pair and capture_ns is not None:
+        extra["oak"] = dict(capture_ns=int(capture_ns),epoch=pair["epoch"],rgb_seq=pair["rgb_seq"],
+                            calibration_id=st.get("calibration_id"),preview_only=st.get("preview_only"),
+                            measurement_qualified=st.get("measurement_qualified"),
+                            pair_skew_ns=st.get("pair_skew_ns"),depth_reference_frame=st.get("depth_reference_frame"))
     return {
-        "seq": int(seq), "t": r(capture_t, 6), "lock": lock_id, "pinned": bool(pinned),
+        **extra, "seq": int(seq), "t": r(capture_t, 6), "lock": lock_id, "pinned": bool(pinned),
         "tracks": [{"id": int(t[0]), "label": t[1], "box": [r(v, 1) for v in t[2:6]], "conf": r(t[6], 3),
                     "coasting": bool(t[7]) if len(t) > 7 else False} for t in tracks_full],
         "stereo": {k: st.get(k) for k in ("status", "reason", "z_m", "roi", "coverage", "support")} if stereo is not None else None,

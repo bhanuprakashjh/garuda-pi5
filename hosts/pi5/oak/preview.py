@@ -428,6 +428,7 @@ if __name__ == '__main__':
     parser.add_argument('--host-stereo', action='store_true', help='CPU rectification, stereo and alignment; no camera depth')
     parser.add_argument('--stereo-hef', help='Experimental live Hailo stereo HEF; requires --host-stereo and exclusive NPU access')
     parser.add_argument('--record-pairs', help='New directory for five raw stereo/RGB pairs and calibration')
+    parser.add_argument('--vio-record', metavar='NEW_DIR', help='Bench only: record 30 s of raw stereo + IMU during host stereo')
     parser.add_argument('--imu', action='store_true', help='Stream raw accel/gyro at requested 400 Hz')
     parser.add_argument('--port', type=int, default=8096)
     parser.add_argument('--map-on-demand', action='store_true', help='Host stereo only: compute full depth maps only while /pair-preview or /depth-preview is being read')
@@ -442,15 +443,17 @@ if __name__ == '__main__':
     import signal
     def stop_signal(_sig,_frame): raise KeyboardInterrupt
     signal.signal(signal.SIGTERM,stop_signal)
+    if args.vio_record and not args.host_stereo:
+        parser.error('--vio-record needs --host-stereo')
     server = ThreadingHTTPServer(('0.0.0.0', args.port), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     if args.stereo_hef and not args.host_stereo: parser.error('--stereo-hef requires --host-stereo')
     if not 0<=args.map_interval_ms<=900 or (args.map_interval_ms and not args.host_stereo): parser.error('--map-interval-ms is 0..900 and needs --host-stereo')
     if args.host_stereo:
-        if args.imu: parser.error('host stereo currently uses camera/encoding only; IMU not enabled')
         import sys
         from host_capture import capture as host_capture
-        host_capture(sys.modules[__name__],video=video,record_dir=args.record_pairs,stereo_hef=args.stereo_hef,map_interval_ms=args.map_interval_ms,map_on_demand=args.map_on_demand)
+        host_capture(sys.modules[__name__],video=video,record_dir=args.record_pairs,stereo_hef=args.stereo_hef,map_interval_ms=args.map_interval_ms,map_on_demand=args.map_on_demand,
+                     imu_enabled=args.imu or bool(args.vio_record),vio_record=args.vio_record)
     else:
         capture(stereo_enabled=args.stereo, imu_enabled=args.imu, video=video)
     raise SystemExit(1)  # Let systemd recover device disconnects; never serve a frozen feed.
