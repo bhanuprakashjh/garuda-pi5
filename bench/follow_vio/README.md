@@ -2,6 +2,8 @@
 
 Local research based on RATHI16/garuda-pi5 booth-oak dd504a0. Keep the Bangalore setup separate. There is no new flight output, remote connection or service activation here. The booth launcher still commands yaw only. The person change in the demonstration was intentional.
 
+See [Active search and indoor simulation](SIMULATION.md) for the offline yaw sweep, recovery benchmark, stereo map, route replay and reproduction steps.
+
 ## Fast exit and pilot controls
 
 The launcher now requires exactly one mode, `dry`, `live` or `stop`. Windows still passes the chosen mode. The yaw cap remains 0.25 rad/s. An invalid, unconfirmed or coasting track stops advancement of the heading setpoint when the bridge sees the loss. A previously accepted camera frame can persist until the age or progress check expires (400 ms). Physical yaw may continue while catching up to the last setpoint. The original XYZ setpoint remains fixed with healthy telemetry. There is no sweep or translation to search for a person. ReID can only inspect candidates in view. The separate angle-limited mode can return to the original heading after loss.

@@ -24,7 +24,9 @@ RIG = dict(epoch="sim", calibration_id="sim1", frame="rgb", model="undistorted_p
            T_imu_camera=dict(zip(POSE_KEYS,[0,0,0,*quaternion(ROT)])))
 
 
-def sample(i, position, yaw, walker, gate):
+def sample(i, position, yaw, walker, gate, *, tid=7, select=None, appearance=None):
+    if select is None:
+        select = i==0
     t = 1 + i/15
     stamp = round(t*1e9)
     xy = np.array([math.cos(yaw),math.sin(yaw)])
@@ -34,9 +36,9 @@ def sample(i, position, yaw, walker, gate):
         raise ValueError("behind camera")
     u = float(640 + 800*(delta @ [xy[1],-xy[0]])/z)
     box = [u-40,200,80,320]
-    track = dict(id=7,label="person",box=box,coasting=False,conf=.91)
-    seen = dict(seq=i,t=t,lock=7,pinned=True,tracks=[track],emb={"7":[1.,0.]})
-    verified = gate.check(seen, 7 if i==0 else None)=="confirmed"
+    track = dict(id=tid,label="person",box=box,coasting=False,conf=.91)
+    seen = dict(seq=i,t=t,lock=tid,pinned=True,tracks=[track],emb={str(tid):[1.,0.] if appearance is None else appearance})
+    verified = gate.check(seen, tid if select else None)=="confirmed"
     state = dict(t_ns=stamp,p=[*position,0],q=[0,0,math.sin(yaw/2),math.cos(yaw/2)],delay_ms=54)
     # The image and truth metadata are synthetic. Use the booth torso estimator.
     mm = np.zeros((720,1280),np.uint16)
@@ -44,8 +46,8 @@ def sample(i, position, yaw, walker, gate):
     meta = dict(measurement_qualified=True,preview_only=False,calibration_id="sim1",
                 depth_reference_frame="rgb",pair_id=i,pair_skew_ns=0)
     depth = measure_entry((mm,meta),("sim",i),box)
-    obs = dict(id=7,t_ns=stamp,decision_ns=stamp+90_000_000,seq=i,epoch="sim",
-               initial_corridor_clear=True,selected=i==0,coasting=False,ambiguous=False,clear=True,
+    obs = dict(id=tid,t_ns=stamp,decision_ns=stamp+90_000_000,seq=i,epoch="sim",
+               initial_corridor_clear=True,selected=select,coasting=False,ambiguous=False,clear=True,
                pixel=[u,360],identity_confirmed=verified,stereo=depth)
     return state, obs
 
