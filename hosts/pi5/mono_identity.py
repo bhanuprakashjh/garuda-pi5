@@ -96,9 +96,9 @@ class IdentityOwner:
         self.gallery, self.excluded, self.rejected = [], set(), set()
         self.last_seen = self.last_pos = self.candidate = None
         self.confirmed = False
-        # Time the current target track has been VISIBLE while unconfirmed. It only advances on
-        # frames where the track is seen, is not restarted by a missing frame, and is cleared when
-        # the track is confirmed or the target changes (astra-0063).
+        # Time with evidence AGAINST the current target track while unconfirmed. Missing or
+        # unreadable frames pause it, a matching frame does not advance it, and none of them
+        # restart it. Cleared when the track is confirmed or the target changes (astra-0063).
         self.verify_elapsed, self.verify_last = 0.0, None
         self.doubt = 0                 # consecutive contradictory embeddings while confirmed
         self.rebound = None            # (old id, new id, time, score) of the latest bind
@@ -279,10 +279,7 @@ class IdentityOwner:
 
         if me is not None:
             # The target's own track is visible but not confirmed: verify it like any candidate.
-            # However this state was reached (time passing, a contradictory look, or frames with
-            # nobody in them), the clock for it runs on every frame the track is seen.
-            if self.verify_last is not None:
-                self.verify_elapsed += min(max(0.0, now - self.verify_last), self.gap_s)
+            step = 0.0 if self.verify_last is None else min(max(0.0, now - self.verify_last), self.gap_s)
             self.verify_last = now
             best, why = self._best(people, now)
             if best is not None and best[1]["id"] == self.tid:
@@ -297,9 +294,17 @@ class IdentityOwner:
                 else:
                     self.state, self.reason = "verifying", "checking that this is still the selected person"
                 return self.summary(now)
-            # Not the clear best this frame. Give it verify_s; then this ID is no longer trusted.
-            if best is None or best[1]["id"] != self.tid:
-                self.candidate = None if (self.candidate or {}).get("id") == self.tid else self.candidate
+            # Not the clear best this frame: the run of agreeing frames is broken either way.
+            self.candidate = None if (self.candidate or {}).get("id") == self.tid else self.candidate
+            readable = reliable(me) and not me.get("cached") and self.score(me.get("emb")) is not None
+            if best is None and not readable:
+                # A weak detection or missing crop says nothing about who this is. Rejecting an ID
+                # lasts until the next operator selection, so it must never follow from no evidence.
+                self.state, self.reason = "verifying", "waiting for a clear look at the selected person"
+                return self.summary(now)
+            # A readable mismatch, or someone else clearly matching. Give it verify_s of that;
+            # then this ID is no longer trusted.
+            self.verify_elapsed += step
             if self.verify_elapsed > self.verify_s:
                 self.rejected.add(self.tid)
                 self.state, self.reason = "searching", "the track no longer looks like the selected person"

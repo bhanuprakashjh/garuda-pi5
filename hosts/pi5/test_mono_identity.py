@@ -348,3 +348,58 @@ def test_confirmations_with_separated_bystander_match_solo_under_same_missing_cr
         flags.append(ok)
     assert flags[0] == flags[1]
     assert sum(a != b for a, b in zip(flags[1], flags[1][1:])) == 6
+
+
+def _returning(first=0.5):
+    """Selected on ID 7, then out of sight long enough that the ID must be verified again."""
+    o = IdentityOwner()
+    o.select(7, 0.0)
+    o.update(0.0, [_box_person(7, 10, [1.0, 0.0])])
+    o.update(first, [])
+    return o
+
+
+def test_random_confidence_dips_never_blacklist_the_selected_person():
+    for rate in (0.2, 0.3, 0.5):
+        for seed in range(20):
+            rng = np.random.default_rng(seed)
+            o = IdentityOwner()
+            o.select(7, 0.0)
+            for i in range(450):
+                weak = i > 5 and rng.random() < rate
+                o.update(i / 15, [_box_person(7, 10, [1.0, 0.0], 0.42 if weak else 0.9)])
+            assert 7 not in o.rejected
+            for i in range(450, 460):                       # detection recovers: no new click needed
+                d = o.update(i / 15, [_box_person(7, 10, [1.0, 0.0])])
+            assert d["confirmed"] and d["target"] == 7
+
+
+def test_unreadable_frames_pause_verification_without_confirming():
+    for emb, conf in [(None, 0.9), ([1.0, 0.0], 0.42), (None, 0.42), ([0.0, 1.0], 0.42)]:
+        o = _returning()
+        for i in range(60):                                 # 4 s, well past verify_s
+            assert not o.update(1 + i / 15, [_box_person(7, 10, emb, conf)])["confirmed"]
+        assert 7 not in o.rejected and len(o.gallery) == 1
+        for i in range(60, 70):
+            d = o.update(1 + i / 15, [_box_person(7, 10, [1.0, 0.0])])
+        assert d["confirmed"] and d["target"] == 7
+
+
+def test_a_readable_stranger_on_the_old_id_is_still_rejected_despite_dips():
+    # Steady contradiction: rejected on the original schedule. With dips: later, but still rejected.
+    for period, limit in [(0, 1.7), (3, 3.5)]:
+        o, rejected_at = _returning(), None
+        for i in range(90):
+            weak = period and i % period == 0
+            d = o.update(1 + i / 15, [_box_person(7, 10, [0.0, 1.0], 0.42 if weak else 0.9)])
+            assert not d["confirmed"]
+            if 7 in o.rejected and rejected_at is None:
+                rejected_at = i / 15
+        assert rejected_at is not None and 1.4 < rejected_at < limit
+
+
+def test_a_weak_stranger_on_the_old_id_does_not_block_the_right_person_on_a_new_one():
+    o = _returning()
+    for i in range(60):
+        d = o.update(1 + i / 15, [_box_person(7, 10, [0.0, 1.0], 0.42), _box_person(9, 200, [1.0, 0.0])])
+    assert d["confirmed"] and d["target"] == 9
