@@ -24,6 +24,11 @@ def ns(value):
     return value
 
 
+def period_ns(times):
+    """Estimate nominal spacing once. Gaps must not relax the limit past 15 Hz."""
+    return min(66_666_667, round(float(np.median(np.diff(times))))) if len(times)>1 else 33_333_333
+
+
 class Poses:
     """One gravity-aligned odometry epoch. No cross-epoch extrapolation."""
     def __init__(self, states):
@@ -41,6 +46,7 @@ class Poses:
             self.matrices.append(T)
         if len(self.times) < 2:
             raise ValueError("insufficient poses")
+        self.period = period_ns(self.times)
 
     def at(self, capture, decision):
         """Use an already available past sample. Reject jumps and stale data."""
@@ -55,7 +61,8 @@ class Poses:
         if any(self.times[k] + round(self.delays[k]*1e6) > decision for k in (i-1, i)):
             raise ValueError("pose not available")
         dt = (t-self.times[i-1])/1e9
-        if capture-t > 50_000_000 or decision-t > 200_000_000 or dt > .12:
+        if (capture-t > max(50_000_000, self.period) or decision-t > 200_000_000
+                or dt*1e9 > max(50_000_000, 1.5*self.period)):
             raise ValueError("pose gap")
         a, b = self.matrices[i-1:i+1]
         angle = math.acos(np.clip((np.trace(a[:3,:3].T @ b[:3,:3])-1)/2, -1, 1))
@@ -132,6 +139,7 @@ class Trail:
 
     def clear(self):
         self.path = []
+        self.provisional = False
         self.previous = None
 
     def update(self, obs, poses, rig):
@@ -165,19 +173,28 @@ class Trail:
                 # In an explicitly clear synthetic corridor, initialise the straight
                 # segment to the selected walker. Otherwise wait for a full trail.
                 self.path.append(T[:2,3].copy())
+            # Smooth only the world-space breadcrumb. Preserve raw motion checks,
+            # instantaneous target bearing and all hold conditions above.
+            breadcrumb = (self.previous[3]+point)*.5 if self.previous else point
             self.context = obs["epoch"],rig["calibration_id"]
             self.previous = (obs["id"], obs["seq"], t, point)
         except (ValueError, TypeError, KeyError, OverflowError, AttributeError) as error:
             self.clear()
             return str(error), None, None
 
-        if not self.path or np.linalg.norm(point-self.path[-1]) > .08:
-            self.path.append(point)
+        # Replace the provisional endpoint each frame. Small oscillations within
+        # the 20 cm noise band cannot accumulate metres of fictitious path length.
+        if self.provisional:
+            self.path.pop()
+        self.provisional = bool(self.path) and np.linalg.norm(breadcrumb-self.path[-1]) <= .20
+        if obs.get("selected") is True:
+            self.provisional = True
+        self.path.append(breadcrumb)
         remaining = self.gap
         for i in range(len(self.path)-1, 0, -1):
             delta = self.path[i-1] - self.path[i]
             length = np.linalg.norm(delta)
-            if length >= remaining:
+            if length > 0 and length >= remaining:
                 goal = self.path[i] + delta*(remaining/length)
                 self.path = self.path[i-1:]
                 if np.linalg.norm(point-goal) < .8*self.gap:

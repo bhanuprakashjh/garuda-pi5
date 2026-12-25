@@ -25,3 +25,13 @@ def test_recording_is_bounded_and_refuses_bad_requests(tmp_path):
     assert not r.write(rec(3),now=102.0) and r.file is None                 # time limit: closed by itself
     lines=open(path).read().splitlines();assert [json.loads(l)['seq'] for l in lines]==[1,2]
     r.start('second',5,now=200.);r.frames=MAX_FRAMES;assert not r.write(rec(),now=200.1)   # frame limit too
+
+
+def test_selection_and_automatic_bind_are_distinguishable():
+    decision = dict(state="tracking",confirmed=True,target=9,binds=1,rebound_from=7)
+    rebound = frame_record(1,1.,9,True,[],None,None,None,selection_gen=2,identity=decision)
+    switch = frame_record(2,2.,10,True,[],None,None,None,selection_gen=3,
+                          identity=dict(decision,target=10,binds=0,rebound_from=None))
+    assert rebound["identity"]["rebound_from"] == 7 and rebound["identity"]["binds"] == 1
+    assert switch["selection_gen"] > rebound["selection_gen"]
+    assert switch["identity"]["binds"] == 0 and switch["identity"]["rebound_from"] is None

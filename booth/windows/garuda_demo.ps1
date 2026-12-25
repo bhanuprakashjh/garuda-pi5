@@ -28,6 +28,7 @@ if (-not $Mode) {
     $Mode = @{ "1" = "dry"; "2" = "live"; "3" = "stop"; "4" = "watch" }[$c]
     if (-not $Mode) { Stop-WithMessage "no valid choice" }
 }
+if ($Mode -cnotin @("dry", "live", "stop", "watch")) { Stop-WithMessage "Invalid bridge mode" }
 if ($Mode -eq "live") {
     Write-Host ""
     Write-Host "  LIVE: props-off checks done? tether/net? pilot on RC with mode switch + kill switch?" -ForegroundColor Yellow

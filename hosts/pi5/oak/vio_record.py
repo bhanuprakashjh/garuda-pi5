@@ -29,7 +29,7 @@ def factory(dai, cal, matrices, distortions, lr, epoch, cid):
 
 class Recorder:
     """Bound memory and duration. Leave interrupted/overloaded sessions incomplete."""
-    def __init__(self, path, calibration):
+    def __init__(self, path, calibration, duration_s=30.):
         self.root = Path(path)
         self.root.mkdir(mode=0o700, parents=True, exist_ok=False)
         self.summary = self.root/"session.json"
@@ -41,7 +41,10 @@ class Recorder:
         self.frames = threading.BoundedSemaphore(48)
         self.counts, self.gaps, self.last = Counter(), Counter(), {}
         self.error = None
-        self.end = time.monotonic()+30
+        self.first_ns, self.last_ns = {}, {}
+        self.duration_s = duration_s
+        self.end = time.monotonic()+duration_s
+        self.closing = threading.Event()
         self.worker = threading.Thread(target=self._write, daemon=True)
         self.worker.start()
 
@@ -53,6 +56,14 @@ class Recorder:
         if name in self.last and seq != self.last[name]+1:
             self.gaps[name] += 1
         self.last[name] = seq
+        stamp = row["device_ns"]
+        self.first_ns.setdefault(name, stamp)
+        if name in self.last_ns:
+            dt = stamp-self.last_ns[name]
+            if dt <= 0 or dt > (100_000_000 if name in ("left","right","rgb") else 20_000_000):
+                self.error = f"{name} timestamp discontinuity"
+                return
+        self.last_ns[name] = stamp
         try:
             self.pending.put_nowait((row, image))
         except queue.Full:
@@ -82,10 +93,12 @@ class Recorder:
         try:
             with (self.root/"frames.jsonl").open("w") as stereo, (self.root/"imu.jsonl").open("w") as imu, (self.root/"rgb.jsonl").open("w") as rgb:
                 while True:
-                    item = self.pending.get()
-                    if item is None:
-                        return
-                    row, image = item
+                    try:
+                        row, image = self.pending.get(timeout=.05)
+                    except queue.Empty:
+                        if self.closing.is_set() and self.pending.empty():
+                            return
+                        continue
                     if image is not None:
                         if not cv2.imwrite(str(self.root/row["file"]),image,[cv2.IMWRITE_PNG_COMPRESSION,1]):
                             raise IOError("image write failed")
@@ -96,16 +109,35 @@ class Recorder:
         except Exception as exc:
             self.error = str(exc)
 
+    def finish_async(self, publish):
+        """Finalize after the producer detaches, without blocking the camera loop."""
+        def close():
+            try:
+                result = self.finish()
+            except OSError as exc:
+                result = dict(complete=False, error=str(exc))
+            publish(result)
+        thread = threading.Thread(target=close, name="oak-vio-flush", daemon=True)
+        thread.start()
+        return thread
+
     def finish(self, interrupted=False):
-        try:
-            self.pending.put(None,timeout=.5)
-        except queue.Full:
-            self.error = "cannot flush queue"
+        self.closing.set()
         self.worker.join(timeout=3.)
         streams = ("accel","gyro","left","right","rgb")
-        complete = (not interrupted and not self.worker.is_alive() and self.error is None
-                    and all(self.counts[name] > 1 for name in streams))
-        result = dict(complete=complete, counts=self.counts, discontinuities=self.gaps,
+        if self.worker.is_alive():
+            self.error = "writer flush timeout"
+        # Allow two image periods for endpoint phase and startup. Compare all
+        # streams in the device clock to catch short or non-overlapping sessions.
+        span = 0.
+        if all(name in self.first_ns for name in streams):
+            span = (min(self.last_ns.values()) - max(self.first_ns.values())) / 1e9
+        if any(self.gaps[name] for name in ("left","right")):
+            self.error = self.error or "stereo sequence discontinuity"
+        if span < self.duration_s - 2/15 or any(self.counts[name] < 2 for name in streams):
+            self.error = self.error or "insufficient shared sensor coverage"
+        result = dict(complete=not interrupted and self.error is None, counts=dict(self.counts),
+                      discontinuities=dict(self.gaps), shared_span_s=span, requested_s=self.duration_s,
                       error=self.error, interrupted=interrupted)
         tmp = self.root/"session.tmp"
         tmp.write_text(json.dumps(result))

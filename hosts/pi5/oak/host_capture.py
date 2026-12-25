@@ -11,7 +11,12 @@ from pairing import Pairing,Frame
 
 def capture(owner,video=None,record_dir=None,stereo_hef=None,map_interval_ms=0,map_on_demand=False,
             imu_enabled=False,vio_record=None):
-    recorder = None
+    recorder = flush = None
+
+    def publish_record(result):
+        with owner.condition:
+            owner.state['vio_record'] = result
+
     cv2.setNumThreads(2)
     s=owner.state;c=owner.condition;backend=None;model=None;thread=None
     jobs=LatestJob();selector=TripleSelector(rgb_skew_ns=33_333_333);trace=Trace();owner.server.trace=trace
@@ -143,10 +148,8 @@ def capture(owner,video=None,record_dir=None,stereo_hef=None,map_interval_ms=0,m
                     if imu_queue is not None:
                         drain_raw(imu_queue, owner, recorder)
                     if recorder is not None and recorder.expired():
-                        result = recorder.finish()
-                        with c:
-                            s['vio_record'] = result
-                        recorder = None
+                        finished, recorder = recorder, None
+                        flush = finished.finish_async(publish_record)
                     if video_queue:
                         v=video_queue.tryGet()
                         if v is not None:
@@ -160,12 +163,12 @@ def capture(owner,video=None,record_dir=None,stereo_hef=None,map_interval_ms=0,m
                             received=True;dequeued=time.monotonic_ns()
                             packet=dict(seq=f.getSequenceNum(),device_ns=int(f.getTimestampDevice().total_seconds()*1e9),
                                 host_ns=int(f.getTimestamp().total_seconds()*1e9),dequeue_ns=dequeued,frame=f)
-                            if recorder is not None:
-                                recorder.frame(name, packet)
                             with c:owner.record_stream(name,f)
                             trace.add('dequeue',stream=name,**{k:v for k,v in packet.items() if k!='frame'})
                             if ready_ns and packet['host_ns']<ready_ns:
                                 trace.add('startup_discard',stream=name,seq=packet['seq']);continue
+                            if recorder is not None:
+                                recorder.frame(name, packet)
                             if ready_ns and name=='rgb':
                                 t0=time.monotonic_ns();raw=f.getCvFrame();decoded=time.monotonic_ns()
                                 image=cv2.remap(raw,*backend.rgb_map,cv2.INTER_LINEAR);t1=time.monotonic_ns()
@@ -241,3 +244,5 @@ def capture(owner,video=None,record_dir=None,stereo_hef=None,map_interval_ms=0,m
         if owner.video_link:owner.video_link.close()
         if recorder is not None:
             recorder.finish(interrupted=True)
+        if flush is not None:
+            flush.join(timeout=4.)

@@ -34,7 +34,7 @@ sudo install -m644 "$B/garuda-mono.service" /etc/systemd/system/garuda-mono.serv
 sudo systemctl daemon-reload
 sudo systemctl enable garuda-mono >/dev/null 2>&1 && ok "enabled at boot"
 sudo systemctl restart garuda-mono
-for i in $(seq 1 45); do
+for _ in $(seq 1 45); do
   c=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:8098/api/state)
   [ "$c" = 200 ] && break; sleep 2
 done
@@ -69,4 +69,4 @@ command -v tmux >/dev/null && ok "tmux installed" || echo "  WARN tmux missing: 
 nmcli -g 802-11-wireless.band con show "$AP" 2>/dev/null | grep -qx a && ok "hotspot on 5 GHz"   || echo "  INFO hotspot on 2.4 GHz. For a smooth /demo page run once: bash ~/booth/hotspot_5ghz.sh"
 
 echo
-echo "RESULT: SETUP DONE. From now on: power on -> wait 2 min -> laptop on GarudaBench -> bash ~/booth/booth_fly.sh"
+echo "RESULT: SETUP DONE. From now on: power on -> wait 2 min -> laptop on GarudaBench -> bash ~/booth/booth_fly.sh dry"

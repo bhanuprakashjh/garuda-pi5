@@ -228,7 +228,7 @@ H, A = "192.168.100.3", ("192.168.100.3", 14540)
 def fed(st, now, boot, yaw=0.0, offboard=False, armed=False, addr=A, sysid=1):
     st.note("HEARTBEAT", sysid, 1, addr, now, px4=True, offboard=offboard, armed=armed)
     st.note("ATTITUDE", sysid, 1, addr, now, time_boot_ms=boot, yaw=yaw)
-    st.note("LOCAL_POSITION_NED", sysid, 1, addr, now, x=0.0, y=0.0, z=-1.0)
+    st.note("LOCAL_POSITION_NED", sysid, 1, addr, now, time_boot_ms=boot, x=0.0, y=0.0, z=-1.0)
 
 
 def test_fcstate_fresh_only_with_advancing_attitude():
@@ -236,6 +236,7 @@ def test_fcstate_fresh_only_with_advancing_attitude():
     fed(st, 0.0, 1000)
     assert st.view(0.1) is not None
     st.note("ATTITUDE", 1, 1, A, 0.2, time_boot_ms=1000, yaw=0.0)    # same timestamp: not advancing
+    st.note("LOCAL_POSITION_NED", 1, 1, A, 0.2, time_boot_ms=1200, x=0., y=0., z=0.)
     assert st.view(0.35) is None                                      # older than 0.3 s
 
 
@@ -267,6 +268,7 @@ def test_fcstate_heartbeat_timeout():
     fed(st, 0.0, 1000)
     for i in range(1, 40):                                             # attitude keeps coming, heartbeat stops
         st.note("ATTITUDE", 1, 1, A, i * 0.05, time_boot_ms=1000 + i * 50, yaw=0.0)
+    st.note("LOCAL_POSITION_NED", 1, 1, A, 1.95, time_boot_ms=2950, x=0., y=0., z=0.)
     assert st.view(1.95) is None
 
 
@@ -326,3 +328,31 @@ def test_feed_forward_equals_setpoint_rate_and_is_zero_when_holding():
     assert out["yaw_rate"] == pytest.approx(0.15)
     out = ctl.step(2 * DT, fc(0), None)
     assert out["yaw_rate"] == 0.0
+
+
+@pytest.mark.parametrize("stamp", [None, 1000, 950, 1010])
+def test_position_loss_freeze_and_delayed_packets_lock_out(stamp):
+    st, ctl = FcState(H, 1), BoothYaw()
+    fed(st, 0., 1000, offboard=True, armed=True)
+    assert ctl.step(0., st.view(0.), None)["send"]
+    st.note("ATTITUDE", 1, 1, A, .4, time_boot_ms=1400, yaw=0.)
+    st.note("HEARTBEAT", 1, 1, A, .4, px4=True, offboard=True, armed=True)
+    if stamp is not None:
+        st.note("LOCAL_POSITION_NED", 1, 1, A, .4, time_boot_ms=stamp, x=10., y=0., z=0.)
+    assert st.view(.4) is None
+    assert not ctl.step(.4, st.view(.4), None)["send"]
+    fed(st, .45, 1450, offboard=True, armed=True)
+    assert st.view(.45) is not None
+    assert ctl.step(.45, st.view(.45), None)["state"] == "LOCKOUT"
+    fed(st, .5, 1500, offboard=False, armed=True)
+    assert ctl.step(.5, st.view(.5), None)["state"] == "PRESTREAM"
+
+
+def test_position_requires_timestamp_and_finite_data():
+    st = FcState(H, 1)
+    fed(st, 0., 1000)
+    st.note("LOCAL_POSITION_NED", 1, 1, A, .1, x=0., y=0., z=0.)
+    assert st.view(.1) is None
+    fed(st, .2, 1200)
+    st.note("LOCAL_POSITION_NED", 1, 1, A, .25, time_boot_ms=1250, x=math.nan, y=0., z=0.)
+    assert st.view(.25) is None

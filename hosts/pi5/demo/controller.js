@@ -643,6 +643,7 @@ function identityStatus(s,id){
   const current=d.frame_seq===s.frame?.seq&&d.frame_epoch===s.frame?.epoch&&d.instance===s.stats?.instance&&d.instance!==undefined;
   if(!current||!Number.isInteger(d.frame_seq)||!d.frame_epoch||!d.instance)return {level:'warn',text:'WAITING FOR CURRENT IDENTITY'};
   if(d.state==='tracking'&&d.confirmed===true)return {level:'ok',text:Number.isInteger(d.rebound_from)?'SAME PERSON · RE-FOUND (WAS #'+d.rebound_from+')':'SAME PERSON · CONFIRMED'};
+  if(d.state==='ambiguous'&&d.reason==='incomplete appearance comparison')return {level:'warn',text:'WAITING FOR APPEARANCE CHECKS'};
   if(d.state==='ambiguous')return {level:'bad',text:'TWO PEOPLE LOOK ALIKE · SELECT AGAIN'};
   if(d.state==='expired'||d.state==='no_reference')return {level:'bad',text:'IDENTITY LOST · SELECT AGAIN'};
   if(d.state==='searching'||d.state==='confirming')return {level:'warn',text:'LOOKING FOR THE SELECTED PERSON'};

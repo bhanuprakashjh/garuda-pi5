@@ -12,7 +12,8 @@ MAX_FRAMES = 6000
 LABEL = re.compile(r"^[a-z0-9-]{1,40}$")
 
 
-def frame_record(seq, capture_t, lock_id, pinned, tracks_full, stereo, embeddings, histograms, capture_ns=None):
+def frame_record(seq, capture_t, lock_id, pinned, tracks_full, stereo, embeddings, histograms, capture_ns=None,
+                 selection_gen=None, identity=None):
     """Pure. tracks_full rows are (id, label, x, y, w, h, conf, coasting, ...)."""
     def r(v, n=4):
         return None if v is None else round(float(v), n)
@@ -20,6 +21,13 @@ def frame_record(seq, capture_t, lock_id, pinned, tracks_full, stereo, embedding
     # The detector sequence is distinct from the sequence on the OAK.
     pair = st.get("pair")
     extra = {}
+    if selection_gen is not None:
+        # Operator selection and resets advance the generation. Automatic binds
+        # keep it, and increment the per-selection bind counter instead.
+        extra["selection_gen"] = int(selection_gen)
+        extra["identity"] = None if identity is None else {
+            k:identity.get(k) for k in ("state","confirmed","target","binds","rebound_from","reason")
+        }
     if pair and capture_ns is not None:
         extra["oak"] = dict(capture_ns=int(capture_ns),epoch=pair["epoch"],rgb_seq=pair["rgb_seq"],
                             calibration_id=st.get("calibration_id"),preview_only=st.get("preview_only"),

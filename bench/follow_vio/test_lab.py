@@ -134,7 +134,7 @@ def test_imu_deduplicates_and_bounds_work():
 
 def test_recording_roundtrip(tmp_path):
     raw = tmp_path/"capture"
-    recorder = Recorder(raw,calibration())
+    recorder = Recorder(raw,calibration(),duration_s=.6)
     frame = SimpleNamespace(getCvFrame=lambda:np.zeros((400,640),np.uint8))
     for i in range(12):
         for name in ("left","right","rgb"):
@@ -173,3 +173,123 @@ def test_camera_and_detector_clocks():
     assert report(t=15000000001)["no_close_pose"]==1
     row["oak"]["capture_ns"] -= 1
     assert report()["unmatched_camera"]==1
+
+
+@pytest.mark.parametrize("offset_ms", [-10,0,10])
+def test_15hz_alignment_and_causality(offset_ms):
+    from alignment import associations, bracket, offline_pose
+    times = [round(i*1e9/15) for i in range(63)]
+    poses = Poses(dict(t_ns=t,p=[t/1e9,0,0],q=[0,0,np.sin(t/2e9),np.cos(t/2e9)],
+                       delay_ms=54) for t in times)
+    rgb = [dict(seq=i,host_ns=t+10,device_ns=t+offset_ms*1000000) for i,t in enumerate(times) if 2<=i<=61]
+    frames = [dict(oak=dict(epoch="a",calibration_id="c",rgb_seq=r["seq"],capture_ns=r["host_ns"]),
+                   stereo=dict(status="ok")) for r in rgb]
+    counts = associations(frames,rgb,"a","c",times,0,poses)
+    assert counts["associated"] == counts["bracketed" if offset_ms else "exact"] == 60
+    stamp = rgb[3]["device_ns"]
+    T = offline_pose(poses,bracket(times,stamp,poses.period))
+    assert T[0,3] == pytest.approx(stamp/1e9)
+    assert T[0,0] == pytest.approx(np.cos(stamp/1e9))
+    # The real-time path must stay causal even with a later sample available.
+    assert poses.at(stamp,stamp+90_000_000)[0,3] == max(t for t in times if t<=stamp)/1e9
+
+
+def test_no_interpolation_across_drop_or_jump():
+    from alignment import bracket, offline_pose
+    assert bracket([0,133333334],50000000,66666667) is None
+    assert bracket([1,66666668],0,66666667) is None
+    states,_ = observations()
+    states[1]["p"] = [1.,0.,0.]
+    with pytest.raises(ValueError,match="jump"):
+        offline_pose(Poses(states),(0,1,.5))
+
+
+@pytest.mark.parametrize("duration,skip,reason", [
+    (30.,False,"coverage"),(.6,True,"sequence discontinuity")])
+def test_recorder_rejects_short_or_discontinuous_stream(tmp_path,duration,skip,reason):
+    r = Recorder(tmp_path/"capture",calibration(),duration_s=duration)
+    image = np.zeros((4,4),np.uint8)
+    for i in range(12):
+        for name in ("left","right","rgb"):
+            seq = i + int(skip and i>=4 and name=="left")
+            r.frame(name,dict(seq=seq,device_ns=i*50000000,host_ns=i*50000000+100,
+                              frame=SimpleNamespace(getCvFrame=lambda:image)))
+    for i in range(60):
+        for name in ("gyro","accel"):
+            report = SimpleNamespace(sequence=i,x=0,y=0,z=9.81,
+                                     getTimestampDevice=lambda:timedelta(milliseconds=i*10))
+            r.imu(name,report)
+    published = []
+    thread = r.finish_async(published.append)
+    thread.join(4.)
+    assert len(published)==1 and not published[0]["complete"]
+    assert reason in published[0]["error"]
+    assert json.loads(r.summary.read_text())==published[0]
+
+
+@pytest.mark.parametrize("error", [.025,.05,.075,.1])
+def test_stationary_depth_wobble_does_not_create_a_fake_turnaround(error):
+    trail, gate = Trail(), Selection()
+    prev = dict(t_ns=933333333,p=[0,0,0],q=[0,0,0,1],delay_ms=54)
+    for i in range(151):
+        pose, obs = sample(i,np.zeros(2),0.,np.array([3.,0.]),gate)
+        obs["stereo"]["z_m"] += error*(-1 if i%2 else 1)
+        reason, point, goal = trail.update(obs,Poses([prev,pose]),RIG)
+        assert reason == "trail" and np.linalg.norm(goal) <= error+1e-6
+        assert len(trail.path) <= 3
+        prev = pose
+
+
+def test_real_reversal_still_holds():
+    trail, gate = Trail(), Selection()
+    prev = dict(t_ns=933333333,p=[0,0,0],q=[0,0,0,1],delay_ms=54)
+    for i in range(35):
+        x = 3+.1*min(i,40-i)
+        pose, obs = sample(i,np.zeros(2),0.,np.array([x,0.]),gate)
+        reason, _, goal = trail.update(obs,Poses([prev,pose]),RIG)
+        if reason=="folded path":
+            assert i>20 and goal is None and not trail.path
+            return
+        prev = pose
+    pytest.fail("reversal did not invalidate the trail")
+
+
+@pytest.mark.parametrize("fault",[dict(clear=False),dict(ambiguous=True),dict(stereo=None),
+                                  dict(identity_confirmed=False),dict(coasting=True),dict(decision_ns=0)])
+def test_closed_loop_flushes_queued_goals_on_hold(fault):
+    result = walk(fault)
+    assert result["simulated_m"] > 0
+    assert result["held_since"] == 90 and result["travel_after_hold_m"] == 0
+
+
+@pytest.mark.parametrize("direction", [-1,1])
+def test_booth_fast_exit_holds_last_heading_and_xyz_until_confirmed(direction):
+    from booth_yaw_bridge import BoothYaw
+    from live_onboard import validate
+    ctl = BoothYaw(yaw_limit_deg=None,max_yaw_rate=.25)
+    fc = dict(offboard=True,armed=True,x=1.,y=2.,z=-1.,yaw=0.)
+    frame = dict(frame_seq=1,frame_epoch="e",instance="pi")
+    identity = dict(frame,target=7,confirmed=True,state="tracking")
+    snapshot = dict(frame=dict(seq=1,epoch="e"),lock=dict(id=7,coasting=False),
+                    tracks=[dict(id=7,label="person",conf=.9,coasting=False)],
+                    stats=dict(instance="pi",identity=identity,
+                               capabilities=dict(mount="vehicle",camera="oak",distance_source="stereo")),
+                    onboard=dict(frame,valid=True,transmit=False,target_id=7,yaw_rate=.5*direction,
+                                 forward_vel=.3,vertical_vel=0.,range_source="stereo",range_m=3.))
+    command, _ = validate(snapshot,50,50)
+    for i in range(11):
+        last = ctl.step(i/20,fc,command)
+    assert last["yaw_rate"] == pytest.approx(.25*direction)
+    snapshot["lock"]["coasting"] = True
+    cmd, _ = validate(snapshot,50,50)
+    assert cmd is None
+    # The entry position and last commanded heading stay fixed through a 10 s absence.
+    for i in range(11,211):
+        held = ctl.step(i/20,fc,cmd)
+        assert held["yaw"] == last["yaw"] and held["yaw_rate"] == 0
+        assert (held["x"],held["y"],held["z"]) == (1.,2.,-1.)
+    snapshot["lock"]["coasting"] = False
+    identity.update(confirmed=False,state="ambiguous")
+    assert validate(snapshot,50,50)[0] is None
+    identity.update(confirmed=True,state="tracking")
+    assert ctl.step(10.55,fc,validate(snapshot,50,50)[0])["yaw_rate"]*direction > 0

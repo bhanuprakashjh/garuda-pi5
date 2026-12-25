@@ -168,3 +168,48 @@ def test_a_doubtful_or_unreadable_frame_does_not_rule_other_people_out():
     o.update(t,[p(7,OTHER()),p(9,ME())]);assert 9 not in o.excluded          # the lock itself looks wrong in this frame
     o.update(t+1/15,[p(7,None),p(10,ME())]);assert 10 not in o.excluded     # no reading for the lock in this frame
     o.update(t+2/15,[p(7,ME()),p(11,OTHER())]);assert 11 in o.excluded      # a trusted frame does rule the bystander out
+
+
+def test_unscored_competitor_breaks_consecutive_rebind_and_manual_selection_wins():
+    o = locked()
+    for i in range(3):
+        o.update((40+i)/15, [p(9, ME())])
+    assert o.candidate is not None
+    for i in range(43,103):
+        d = o.update(i/15, [p(9, ME()), p(10, None)])
+        assert d["state"] == "ambiguous" and not d["confirmed"] and d["candidate"] is None
+    assert o.binds == 0 and not o.rejected
+    assert not o.update(103/15, [p(9, ME()),p(10, OTHER())])["confirmed"]
+    o.select(10, 7.)
+    d = o.update(7., [p(10, OTHER()), p(9, None)])
+    assert d["target"] == 10 and d["confirmed"] and d["rebound_from"] is None
+
+
+def test_missing_competitor_cannot_reject_original_id_or_confirm_it_on_return():
+    o = locked()
+    for i in range(60):
+        d = o.update(4+i/15, [p(7,ME()),p(9,None)])
+        assert not d["confirmed"] and 7 not in o.rejected
+    for i in range(10):
+        d = o.update(8+i/15, [p(7,ME()),p(9,OTHER())])
+    assert d["target"] == 7 and d["confirmed"]
+
+
+def test_missing_selected_appearance_does_not_refresh_the_last_good_frame():
+    o = locked()
+    last = o.last_seen
+    for i in range(40,50):
+        assert not o.update(i/15,[p(7,None)])["confirmed"]
+        assert o.last_seen == last
+    assert not o.update(50/15,[p(7,ME())])["confirmed"]
+    o.select(13, 4.)
+    assert not o.update(4.,[p(13,None)])["confirmed"]
+    assert not o.update(4.1,[p(13,OTHER())])["confirmed"] and not o.gallery
+
+
+def test_known_bystander_can_be_unscored_during_rebind():
+    o = locked()
+    o.update(40/15, [p(7, ME()),p(8, OTHER())])
+    for i in range(41,55):
+        d = o.update(i/15,[p(9,ME()),p(8,None)])
+    assert d["target"] == 9 and d["confirmed"] and d["binds"] == 1

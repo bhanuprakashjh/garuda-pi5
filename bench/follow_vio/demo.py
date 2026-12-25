@@ -50,22 +50,30 @@ def sample(i, position, yaw, walker, gate):
     return state, obs
 
 
-def walk():
+def walk(fault=None):
+    """Inject one bad observation at frame 90 to check that queued goals are discarded."""
     position = np.zeros(2)
     yaw, distance = 0.,0.
     trail, gate = Trail(), Selection()
     pending = deque()
     history = [dict(t_ns=933333333,p=[0,0,0],q=[0,0,0,1],delay_ms=54)]
-    gaps = []
+    gaps, held_since = [], None
+    hold_distance = None
     for i in range(15*19):
         s = min(i/15,14.)
         bend = max(0.,s-5.)/9.
         walker = np.array([3+min(s,5.)+9*math.sin(bend),9*(1-math.cos(bend))])
         state, obs = sample(i,position,yaw,walker,gate)
         history = [history[-1],state]
+        if i == 90 and fault:
+            obs.update(fault)
         reason, point, goal = trail.update(obs,Poses(history),RIG)
-        if point is None:
-            raise ValueError(reason)
+        if point is None or reason == "folded path":
+            pending.clear()
+            if held_since is None:
+                held_since, hold_distance = i, distance
+            gaps.append(float(np.linalg.norm(position-walker)))
+            continue
         pending.append((obs["decision_ns"],point,goal))
         if pending[0][0] > state["t_ns"]:
             continue
@@ -79,8 +87,11 @@ def walk():
                 position += move*amount/np.linalg.norm(move)
                 distance += amount
         gaps.append(float(np.linalg.norm(position-walker)))
-    return dict(simulated_m=round(distance,2),max_gap_m=round(max(gaps),2),
+    result = dict(simulated_m=round(distance,2),max_gap_m=round(max(gaps),2),
                 final_gap_m=round(gaps[-1],2),final_yaw_deg=round(math.degrees(yaw),1))
+    if held_since is not None:
+        result.update(held_since=held_since, travel_after_hold_m=distance-hold_distance)
+    return result
 
 
 def circle(cap, speed=1.0, radius=3., duration=10.):

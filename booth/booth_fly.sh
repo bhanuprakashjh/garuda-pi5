@@ -1,11 +1,16 @@
 #!/usr/bin/env bash
 # EVERY TIME on the Pi:
 #   bash ~/booth/booth_fly.sh dry    -> checks + bridge DRY RUN (sends nothing)
-#   bash ~/booth/booth_fly.sh        -> checks + bridge LIVE (props-off bench, then flight)
+#   bash ~/booth/booth_fly.sh live   -> checks + bridge LIVE (props-off bench, then flight)
 #   bash ~/booth/booth_fly.sh stop   -> stop the bridge
 # The bridge never arms or changes mode: the pilot switches OFFBOARD on the RC.
 set -u
-MODE=${1:-live}
+# Validate before stopping services or touching the vehicle.
+if [[ $# != 1 || ! ${1-} =~ ^(dry|live|stop)$ ]]; then
+    echo "Usage: booth_fly.sh dry|live|stop" >&2
+    exit 2
+fi
+MODE=$1
 F=/home/garuda/garuda-sdk-deploy/services/garuda-follow
 FC=192.168.100.3
 LIMITS="--no-yaw-limit --max-yaw-rate 0.25"

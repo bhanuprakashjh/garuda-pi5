@@ -1,23 +1,23 @@
 #!/usr/bin/env python3
-"""Booth yaw bridge: yaw-only follow with an angle limit and return-to-centre, position locked at home.
+"""Booth yaw bridge: yaw-only follow with optional angle limit and return-to-centre, position locked at home.
 
 v2 (2026-11-20): sends a HEADING setpoint, not a yaw rate. Flight logs of v1 showed the heading
 drifting by 20+ deg while the bridge commanded rate 0 (a rate setpoint gives PX4 no heading to
-hold) and overshooting the limit. Now PX4 holds the heading actively, and the heading it is told
-to hold can never be outside home +/- the limit.
+hold) and overshooting the limit. Now PX4 holds the heading actively, and angle-limited mode constrains the setpoint.
+The booth launcher disables the angle stop and holds the last setpoint on loss.
 
 What it does (and nothing else):
   * Reads the camera computer's on-drone command (/api/state -> onboard), validated with
     live_onboard.validate exactly like the existing bridges (vehicle mount, fresh frame, same
     detector/epoch, selected person seen confidently, identity confirmed when re-ID is on).
   * Reads the flight controller's ATTITUDE, LOCAL_POSITION_NED and HEARTBEAT over MAVLink/UDP.
-  * Streams SET_POSITION_TARGET_LOCAL_NED at 20 Hz: POSITION + YAW ANGLE (type mask 2552).
+  * Streams SET_POSITION_TARGET_LOCAL_NED at 20 Hz: position, heading and optional yaw-rate feed-forward.
       - before OFFBOARD: the current position and current heading (bumpless switch)
       - in OFFBOARD: position locked where OFFBOARD was entered (home). The heading setpoint
         starts at the home heading and moves with the camera's yaw-rate command, and
-          * it is clamped to home +/- --yaw-limit-deg,
+          * in limited mode it is clamped to home +/- --yaw-limit-deg,
           * it never runs more than --max-lead-deg ahead of the real heading,
-          * person lost for --lost-s, or pushing past the limit (or the vehicle pushed past it)
+          * in limited mode, person lost for --lost-s, or pushing past the limit (or the vehicle pushed past it)
             for --beyond-s  ->  RETURN: the setpoint moves back to home at --return-rate,
           * after returning, tracking resumes only when the person is near the image centre,
           * no valid camera command: the setpoint stays where it is (PX4 holds that heading).
@@ -44,7 +44,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 RATE_HZ = 20.0
-FC_STALE_S = 0.3            # advancing ATTITUDE older than this: stop sending (PX4 failsafe takes over)
+FC_STALE_S = 0.3            # provisional maximum age of advancing attitude AND position
 FC_HEARTBEAT_MAX_S = 1.5    # mode/arming older than this: unknown, stop sending
 FC_CONFLICT_HOLD_S = 1.5    # another sysid/port from the FC host: unknown for this long
 LOOP_STALL_S = 0.25         # this program's own loop paused longer than this: treat as link loss
@@ -210,14 +210,15 @@ class FcState:
     """Pure bookkeeping of the ONE flight controller (unit-tested). Mirrors Bhanu's fc_gate.FcLink rules:
       * only packets from --fc-host; the first accepted packet pins the full address (host, port)
       * a PX4 heartbeat from that host with another sysid, or from another port -> conflict -> unknown
-      * liveness = ATTITUDE whose time_boot_ms keeps ADVANCING, at most FC_STALE_S old
+      * liveness requires independently advancing ATTITUDE and LOCAL_POSITION_NED
       * time_boot_ms going backwards = FC rebooted -> unknown + event
       * heartbeat (mode/arming) at most FC_HEARTBEAT_MAX_S old
       * a disarm seen in a heartbeat is reported as an event, even if a re-arm follows in the same read"""
     def __init__(self, fc_host, fc_sysid):
         self.host, self.sysid = fc_host, fc_sysid
         self.address = None
-        self.att_at = self.hb_at = self.conflict_at = -math.inf
+        self.att_at = self.pos_at = self.hb_at = self.conflict_at = -math.inf
+        self.pos_boot_ms = None
         self.boot_ms = None
         self.yaw = self.x = self.y = self.z = None
         self.offboard = self.armed = False
@@ -241,11 +242,21 @@ class FcState:
             tb = f["time_boot_ms"]
             if self.boot_ms is not None and tb < self.boot_ms:
                 self.boot_ms, self.att_at, self.event = tb, -math.inf, "flight controller rebooted"
+                self.pos_boot_ms = None
+                self.pos_at = self.hb_at = -math.inf
                 return
             if self.boot_ms is None or tb > self.boot_ms:
                 self.boot_ms, self.att_at, self.yaw = tb, now, f["yaw"]
         elif kind == "LOCAL_POSITION_NED":
-            self.x, self.y, self.z = f["x"], f["y"], f["z"]
+            stamp = f.get("time_boot_ms")
+            xyz = f["x"], f["y"], f["z"]
+            if type(stamp) is not int or stamp < 0 or not all(math.isfinite(v) for v in xyz):
+                self.pos_at = -math.inf
+                return
+            # Repeated or reordered packets must never refresh the last good position.
+            if self.pos_boot_ms is None or stamp > self.pos_boot_ms:
+                self.x, self.y, self.z = xyz
+                self.pos_boot_ms, self.pos_at = stamp, now
         elif kind == "HEARTBEAT" and f.get("px4"):
             armed = bool(f["armed"])
             if self.armed and not armed:
@@ -257,8 +268,12 @@ class FcState:
         return e
 
     def view(self, now):
-        if now - self.att_at > FC_STALE_S or now - self.hb_at > FC_HEARTBEAT_MAX_S \
-                or now - self.conflict_at < FC_CONFLICT_HOLD_S or None in (self.yaw, self.x, self.y, self.z):
+        if not (0 <= now - self.att_at <= FC_STALE_S and 0 <= now - self.pos_at <= FC_STALE_S
+                and 0 <= now - self.hb_at <= FC_HEARTBEAT_MAX_S):
+            return None
+        if (None in (self.yaw, self.x, self.y, self.z) or not math.isfinite(self.yaw)
+                or abs(self.boot_ms - self.pos_boot_ms) > 1000 * FC_STALE_S
+                or now - self.conflict_at < FC_CONFLICT_HOLD_S):
             return None
         return dict(offboard=self.offboard, armed=self.armed, x=self.x, y=self.y, z=self.z, yaw=self.yaw)
 
@@ -306,7 +321,7 @@ class FcLink:
                 if t == "ATTITUDE":
                     f = dict(time_boot_ms=msg.time_boot_ms, yaw=msg.yaw)
                 elif t == "LOCAL_POSITION_NED":
-                    f = dict(x=msg.x, y=msg.y, z=msg.z)
+                    f = dict(time_boot_ms=msg.time_boot_ms, x=msg.x, y=msg.y, z=msg.z)
                 elif t == "HEARTBEAT":
                     f = dict(px4=msg.autopilot == mav.MAV_AUTOPILOT_PX4,
                              offboard=((msg.custom_mode >> 16) & 0xFF) == PX4_MAIN_OFFBOARD,
@@ -396,7 +411,7 @@ def main(argv=None, env=os.environ):
     log = open(path, "w", newline="")
     w = csv.writer(log)
     w.writerow(["t", "state", "offboard", "armed", "yaw_rel_deg", "pi_yaw_rate", "sent_yaw_rate", "x", "y", "z", "sent", "reason",
-                "sp_rel_deg", "fc_x", "fc_y", "fc_z", "loop_gap_ms"])
+                "sp_rel_deg", "fc_x", "fc_y", "fc_z", "loop_gap_ms", "position_age_ms", "position_boot_ms"])
     print(f"booth_yaw_bridge -> {kind} {a.fc_host} sysid {a.fc_sysid}, listen {a.listen}, "
           f"limit {'NONE' if a.no_yaw_limit else '+/-%g deg' % a.yaw_limit_deg}, max {a.max_yaw_rate:g} rad/s, {'DRY RUN (sends nothing)' if a.dry_run else 'LIVE'}; log {path}")
     sent = 0
@@ -436,7 +451,9 @@ def main(argv=None, env=os.environ):
                         f"{out['x']:.2f}", f"{out['y']:.2f}", f"{out['z']:.2f}", int(do_send), out["reason"] + ("" if cmd else " | cam: " + str(why)),
                         None if out["sp_rel_deg"] is None else f"{out['sp_rel_deg']:.1f}",
                         *(("", "", "") if v is None else (f"{v['x']:.2f}", f"{v['y']:.2f}", f"{v['z']:.2f}")),
-                        f"{gap * 1000:.0f}"])
+                        f"{gap * 1000:.0f}",
+                        f"{(now-fc.st.pos_at)*1000:.1f}" if math.isfinite(fc.st.pos_at) else "",
+                        fc.st.pos_boot_ms])
             if now - last_print >= 0.5:
                 last_print = now
                 rel = "--" if out["yaw_rel_deg"] is None else f"{out['yaw_rel_deg']:+5.1f}"

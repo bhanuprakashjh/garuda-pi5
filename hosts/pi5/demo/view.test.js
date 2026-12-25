@@ -50,6 +50,8 @@ test('identity status is shown only for this display\'s person and never default
   assert.equal(identityStatus(st({target:7,state:'verifying',confirmed:false}),7).text,'CHECKING IDENTITY');
   assert.equal(identityStatus(st({target:7,state:'searching'}),7).level,'warn');
   assert.equal(identityStatus(st({target:7,state:'ambiguous'}),7).level,'bad');
+  assert.deepEqual(identityStatus(st({target:7,state:'ambiguous',reason:'incomplete appearance comparison'}),7),
+    {level:'warn',text:'WAITING FOR APPEARANCE CHECKS'});
   assert.equal(identityStatus(st({target:7,state:'expired'}),7).level,'bad');
 });
 

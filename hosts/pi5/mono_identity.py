@@ -68,7 +68,7 @@ class IdentityOwner:
 
     def score(self, emb):
         e = unit(emb)
-        if e is None or not self.gallery:
+        if e is None or not self.gallery or e.shape != self.gallery[0].shape:
             return None
         return max(float(e @ g) for g in self.gallery)
 
@@ -134,6 +134,13 @@ class IdentityOwner:
             if gap is not None and gap > self.gap_s:
                 # Same ID, but it was out of sight: tracker continuity is not identity.
                 self._unconfirm()
+            elif s is None and self.gallery:
+                # A missing crop cannot refresh continuity or certify an inherited ID.
+                self.candidate, self.state, self.reason = None, "verifying", "selected appearance unavailable"
+                return self.summary(now)
+            elif not self.gallery and unit(me.get("emb")) is None:
+                # Never initialise the reference from a later, possibly different person.
+                self._unconfirm()
             elif s is not None and s < self.reject_score:
                 self.doubt += 1
                 if self.doubt >= self.confirm_frames:      # contradictory for several frames in a row
@@ -159,6 +166,14 @@ class IdentityOwner:
             return self.summary(now)
         if not self.gallery:
             self.candidate, self.state, self.reason = None, "no_reference", "no appearance reference yet; select again"
+            return self.summary(now)
+
+        # A margin compares every eligible candidate, including during same-ID
+        # verification. Missing crops pause verification without blacklisting anyone.
+        eligible = [p for p in people if p["id"] not in self.excluded and p["id"] not in self.rejected]
+        if len(eligible) > 1 and any(self.score(p.get("emb")) is None for p in eligible):
+            self.candidate = self.verify_last = None
+            self.state, self.reason = "ambiguous", "incomplete appearance comparison"
             return self.summary(now)
 
         if me is not None:
