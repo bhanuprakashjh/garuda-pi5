@@ -213,3 +213,71 @@ def test_known_bystander_can_be_unscored_during_rebind():
     for i in range(41,55):
         d = o.update(i/15,[p(9,ME()),p(8,None)])
     assert d["target"] == 9 and d["confirmed"] and d["binds"] == 1
+
+
+def test_four_crop_rotation_finds_lowest_confidence_return_in_crowd():
+    from types import SimpleNamespace
+    from mono_identity import crop_order
+
+    for size in (5, 6, 8):
+        o = locked()
+        tracks = [SimpleNamespace(track_id=i, conf=1 - i * 0.01) for i in range(10, 10 + size)]
+        for n in range(14):
+            chosen = {t.track_id for t in crop_order(tracks, o.tid, o)[:4]}
+            people = []
+            for t in tracks:
+                tid = t.track_id
+                emb = ME() if t == tracks[-1] else OTHER()
+                people.append(
+                    dict(
+                        id=tid,
+                        box=(tid * 80, 0, 50, 100),
+                        deferred=tid not in chosen,
+                        emb=emb if tid in chosen else None,
+                    )
+                )
+            d = o.update(4 + n / 15, people)
+            if d["confirmed"]:
+                assert d["target"] in chosen and d["target"] == tracks[-1].track_id
+                break
+        assert d["confirmed"]
+
+
+def test_deferred_crop_can_veto_but_never_confirm():
+    o = locked()
+    box = (0, 0, 40, 90)
+    o.update(4.0, [dict(p(8, ME()), box=box), p(9, OTHER())])
+    d = o.update(4.06, [dict(p(8, None), box=box, deferred=True), p(9, OTHER())])
+    assert d["candidate"] is None and not d["confirmed"]
+    d = o.update(4.12, [dict(p(8, None), box=box, deferred=True), p(9, ME())])
+    assert d["state"] == "ambiguous"
+    d = o.update(4.18, [dict(p(8, None), box=(80, 0, 40, 90), deferred=True), p(9, ME())])
+    assert d["state"] == "ambiguous" and 8 not in o.recent
+
+
+def test_one_dropped_vector_with_stable_isolated_box_never_refreshes_evidence():
+    box = (0, 0, 40, 90)
+    for changed in ({}, {"box": (50, 0, 40, 90)}, {"crop_ok": False}, {"emb": OTHER()}):
+        o = locked()
+        o.update(40 / 15, [dict(p(7, ME()), box=box)])
+        absent = dict(p(7, None), box=box, crop_ok=True)
+        before = o.last_seen
+        d = o.update(41 / 15, [{**absent, **changed}])
+        assert d["confirmed"] == (not changed)
+        if not changed:
+            assert o.last_seen == before
+            assert not o.update(42 / 15, [absent])["confirmed"]
+
+
+def test_10_percent_missing_vectors_with_one_continuous_box():
+    o = IdentityOwner()
+    o.select(1, 0.0)
+    missed = set(np.random.default_rng(123).choice(np.arange(1, 300), 30, replace=False))
+    ok = []
+    for i in range(300):
+        person = dict(id=1, box=(80, 0, 50, 100), crop_ok=True, emb=None if i in missed else [0.0, 1.0])
+        ok.append(o.update(i / 15, [person])["confirmed"])
+        if i in missed and i - 1 in missed:
+            assert not ok[-1]
+    assert ok.count(False) == 8
+    assert sum(a != b for a, b in zip(ok, ok[1:])) == 6

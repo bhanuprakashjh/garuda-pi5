@@ -21,7 +21,8 @@ astra-0062 finding 3):
   * Binding to a different track needs an embedding for it, a score against the gallery at
     or above bind_score, a margin over the next best candidate, an optional position gate,
     and the same candidate winning for several frames and a minimum time.
-  * Missing evidence never counts as a pass. After memory_s without the confirmed person,
+  * One missing vector on a stable isolated box may preserve an existing lock.
+    It cannot refresh the memory or confirm a return. After memory_s without the confirmed person,
     only a new click selects.
 Thresholds are provisional until measured on recordings with other people in view.
 """
@@ -34,6 +35,31 @@ def unit(v):
     v = np.asarray(v, dtype=np.float32).ravel()
     n = float(np.linalg.norm(v))
     return v / n if np.isfinite(n) and n > 0 else None
+
+
+def continuous_box(a, b):
+    """Require strong overlap between two observed x,y,w,h boxes."""
+    if a is None or b is None:
+        return False
+    x, y, w, h = map(float, a)
+    u, v, r, s = map(float, b)
+    if not np.isfinite([x, y, w, h, u, v, r, s]).all() or min(w, h, r, s) <= 0:
+        return False
+    inter = max(0, min(x + w, u + r) - max(x, u)) * max(0, min(y + h, v + s) - max(y, v))
+    return inter >= 0.65 * (w * h + r * s - inter)
+
+
+def crop_order(tracks, selected, owner):
+    """Prioritise the selected track and a prospective return, then rotate the rest."""
+    recent = getattr(owner, "recent", {})
+    candidate = (getattr(owner, "candidate", None) or {}).get("id")
+
+    def priority(track):
+        tid = track.track_id
+        last = recent[tid][0] if tid in recent else -float("inf")
+        return tid != selected, tid != candidate, last, -track.conf, tid
+
+    return sorted(tracks, key=priority)
 
 
 class IdentityOwner:
@@ -49,6 +75,7 @@ class IdentityOwner:
 
     def release(self):
         self.tid = None
+        self.recent = {}
         self.gallery, self.excluded, self.rejected = [], set(), set()
         self.last_seen = self.last_pos = self.candidate = None
         self.confirmed = False
@@ -115,27 +142,62 @@ class IdentityOwner:
         if len(scored) > 1 and scored[0][0] - scored[1][0] < self.margin:
             return None, "two candidates look alike; select again"
         top_score, top = scored[0]
+        if top.get("cached"):
+            return None, "waiting for a fresh reading of the best match"
         if top.get("pos") is not None and self.last_pos is not None and self.last_seen is not None:
             reach = self.max_speed_mps * max(0.0, now - self.last_seen) + self.slack_m
             if float(np.hypot(top["pos"][0] - self.last_pos[0], top["pos"][1] - self.last_pos[1])) > reach:
                 return None, "best candidate is too far from where the person was"
         return (top_score, top), ""
 
+    def _comparison(self, now, people):
+        # A skipped crop can veto a match, never confirm one. Drop the cache
+        # immediately on absence, a failed inference or a discontinuous box.
+        previous, self.recent = self.recent, {}
+        for person in people:
+            tid, box, emb = person["id"], person.get("box"), person.get("emb")
+            if unit(emb) is not None:
+                self.recent[tid] = (now, box, emb)
+            elif person.get("deferred") and tid in previous:
+                ts, prior, vector = previous[tid]
+                if 0 < now - ts <= min(0.2, self.gap_s) and continuous_box(prior, box):
+                    self.recent[tid] = previous[tid]
+                    person = dict(person, emb=vector, cached=True)
+            yield person
+
     def update(self, now, people):
         """people: this frame's visible person tracks, each {'id', 'emb' (vector or None),
         'pos' ((x, z) metres or None)}. Returns the decision summary (see summary())."""
         if self.tid is None:
             return self.summary(now)
+        prior = self.recent.get(self.tid)
+        people = list(self._comparison(now, people))
         me = next((p for p in people if p["id"] == self.tid), None) if self.tid not in self.rejected else None
 
         if me is not None and self.confirmed:
             gap = None if self.last_seen is None else now - self.last_seen
-            s = self.score(me.get("emb"))
+            s = None if me.get("cached") else self.score(me.get("emb"))
             if gap is not None and gap > self.gap_s:
                 # Same ID, but it was out of sight: tracker continuity is not identity.
                 self._unconfirm()
             elif s is None and self.gallery:
-                # A missing crop cannot refresh continuity or certify an inherited ID.
+                # Bridge one missing vector for a single continuously observed
+                # box only. No evidence, time, or gallery is refreshed here.
+                if (
+                    len(people) == 1
+                    and self.state == "tracking"
+                    and not self.doubt
+                    and prior
+                    and prior[0] == self.last_seen
+                    and 0 < gap <= 0.12
+                    and me.get("crop_ok")
+                    and not me.get("cached")
+                    and me.get("emb") is None
+                    and continuous_box(prior[1], me.get("box"))
+                    and (self.score(prior[2]) or 0.0) >= self.bind_score
+                ):
+                    self.reason = "single missed appearance reading"
+                    return self.summary(now)
                 self.candidate, self.state, self.reason = None, "verifying", "selected appearance unavailable"
                 return self.summary(now)
             elif not self.gallery and unit(me.get("emb")) is None:

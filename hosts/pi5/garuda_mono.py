@@ -75,7 +75,7 @@ def _set_mount(value):
 
 _shadow = Recorder(os.path.expanduser("~/garuda-onboard-records"))   # numbers only, bounded, started on request
 import copy
-from mono_identity import IdentityOwner
+from mono_identity import IdentityOwner, crop_order
 # The identity owner keeps the pinned selection across track-ID changes (needs re-ID embeddings).
 # It is only ever replaced, together with the frame its decision belongs to, at publication.
 _recorder = Recorder(os.path.expanduser("~/garuda-reid-records"))    # numbers only, started on request, self-stopping
@@ -461,8 +461,11 @@ def loop(det, engines):
         note_matched(tracker.tracks, matched_t, capture_t)
         alive = [t for t in tracker.tracks if t.confirmed and t.time_since_update <= MAX_LOST]
         if _reid["model"] is not None:                  # embeddings for the people seen in THIS frame; no decision is made here
-            seen_people = sorted((t for t in alive if t.cls == "person" and t.time_since_update == 0 and t.conf >= 0.5),
-                                 key=lambda t: (t.track_id != lid, -t.conf))[:4]
+            eligible = (t for t in alive if t.cls == "person" and t.time_since_update == 0 and t.conf >= 0.5)
+            ranked = crop_order(eligible, lid, _reid["owner"])
+            seen_people = ranked[:4]
+            deferred = {t.track_id for t in ranked[4:]}
+            attempted = set()
             boxes = [tuple(t.bbox) for t in seen_people]
             if REID_BENCH_CROPS and boxes:
                 boxes = (boxes * REID_BENCH_CROPS)[:min(4, REID_BENCH_CROPS)]
@@ -470,9 +473,13 @@ def loop(det, engines):
                 with _det_lock:
                     vectors = _reid["model"].embed(img, boxes)
                 timing = _reid["model"].last_timing
+                if not REID_BENCH_CROPS and len(vectors) == len(seen_people):
+                    attempted = {t.track_id for t in seen_people}
                 _reid.update(embeddings={t.track_id: v for t, v in zip(seen_people, vectors) if v is not None},
                              ms=timing["total_ns"] / 1e6, crops=timing["crops"], frame_seq=seq)
             except Exception as e:                      # a re-ID fault must never stop detection
+                attempted.clear()
+                deferred.clear()
                 print("re-id error:", e)
                 _reid.update(embeddings={}, ms=None, crops=0)
             # One identity decision for everyone downstream: if the pinned person's track ID
@@ -485,8 +492,11 @@ def loop(det, engines):
                 if staged_owner.tid is None or getattr(staged_owner, "selection_gen", None) != sel_gen:
                     staged_owner.select(lid, capture_t)  # an operator selection starts a fresh identity
                     staged_owner.selection_gen = sel_gen
-                decision = staged_owner.update(capture_t, [dict(id=t.track_id, emb=_reid["embeddings"].get(t.track_id), pos=None)
-                                                           for t in alive if t.cls == "person" and t.time_since_update == 0])
+                visible = [dict(id=t.track_id, emb=_reid["embeddings"].get(t.track_id), pos=None,
+                                box=tuple(t.bbox), deferred=t.track_id in deferred,
+                                crop_ok=t.track_id in attempted)
+                           for t in alive if t.cls == "person" and t.time_since_update == 0]
+                decision = staged_owner.update(capture_t, visible)
                 lid = decision["target"]                # this frame's lock and stereo are for the decided track
             else:
                 staged_owner = IdentityOwner()
