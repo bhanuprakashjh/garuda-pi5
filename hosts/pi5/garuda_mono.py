@@ -476,6 +476,7 @@ def loop(det, engines):
         # its old ID, however few frames went by in between.
         tracker.tracks = prune_unmatched(tracker.tracks, matched_t, capture_t, MAX_LOST_S)
         tracker.update([((d.x, d.y, d.w, d.h), d.label, float(d.conf)) for d in dets])
+        selected_seen = matched_t.get(lid)              # last time before this frame, also in frames never published
         note_matched(tracker.tracks, matched_t, capture_t)
         alive = [t for t in tracker.tracks if t.confirmed and t.time_since_update <= MAX_LOST]
         if _reid["model"] is not None:                  # embeddings for the people seen in THIS frame; no decision is made here
@@ -516,7 +517,9 @@ def loop(det, engines):
                 if current is not None and current.tid is not None and getattr(current, "selection_gen", None) == sel_gen:
                     staged_owner = copy.deepcopy(current)
                 else:
-                    staged_owner.select(lid, capture_t)  # an operator selection starts a fresh identity
+                    # An operator selection starts a fresh identity, counted from when that person was
+                    # last seen: a stall between the click and this frame is a loss like any other.
+                    staged_owner.select(lid, capture_t if selected_seen is None else selected_seen)
                     staged_owner.selection_gen = sel_gen
                 decision = staged_owner.update(capture_t, [
                     dict(id=t.track_id, emb=_reid["embeddings"].get(t.track_id), pos=None,
@@ -756,6 +759,7 @@ v.style.cursor='crosshair';
 v.onclick=(e)=>{if(!v.naturalWidth)return;let r=v.getBoundingClientRect();
  let nx=(e.clientX-r.left)/r.width*v.naturalWidth,ny=(e.clientY-r.top)/r.height*v.naturalHeight;
  fetch('/api/mono_click?x='+Math.round(nx)+'&y='+Math.round(ny),{method:'POST'}).then(r=>r.json()).then(j=>{
+  if(j.reason)alert(j.reason);
   if(j.class){if(![...sel.options].some(o=>o.value===j.class))sel.add(new Option(j.class,j.class));sel.value=j.class}})};
 function cal(){let d=parseFloat(document.getElementById('truth').value);if(!(d>0)){alert('enter a distance');return}
  fetch('/api/mono_calibrate?dist='+d,{method:'POST'}).then(r=>r.json()).then(j=>{if(!j.ok)alert('no target in view')})}
@@ -1038,14 +1042,16 @@ def make_handler():
                     key = (0, w * h) if inside else (1, d2)     # prefer a box under the click (smallest)
                     if best_key is None or key < best_key:
                         best_key, picked = key, (tid, lbl)
+                reply = {}
                 if picked is not None:
                     with _lock:
                         if _mount["value"] == "vehicle":
                             picked = None  # no display-frame provenance on the legacy coordinate route
+                            reply["reason"] = "camera is on a vehicle: select the person on the /demo page"
                         else:
                             _operator_select(picked[0], True); _state["class"] = picked[1]
                 self._send(200, "application/json",
-                           json.dumps({"ok": picked is not None, "class": picked[1] if picked else None}).encode())
+                           json.dumps({"ok": picked is not None, "class": picked[1] if picked else None, **reply}).encode())
             elif u.path == "/api/reid_record":    # bench: start a bounded identity recording; this machine only
                 if self.client_address[0] not in ("127.0.0.1", "::1"):
                     self._send(403, "application/json", b'{"ok":false}'); return

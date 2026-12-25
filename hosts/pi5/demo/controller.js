@@ -494,6 +494,9 @@ class TargetSync{
     const key=this.key(s,id);
     if(this.acked&&this.acked.key===key)return null;
     const vehicle=s.stats?.capabilities?.mount==='vehicle';
+    // The first of two quick clicks was taken: the refusal of the second is over, and must not
+    // come back as the explanation of a later loss.
+    if(this.cancelled===key&&this.following(s,id)){this.cancelled=null;this.acked={key,t:now};return null;}
     if(vehicle||this.click){
       if(!vehicle||this.click?.key!==key||!Number.isSafeInteger(this.click.seq)){
         this.cancelled=key;return null;
@@ -518,10 +521,13 @@ class TargetSync{
     if(!ok){if(p.vehicle)this.cancelled=p.key;this.failures++;return false;}
     this.acked={key:p.key,t:now};return true;
   }
+  // The camera on the vehicle is on this person now and is not waiting for a click.
+  following(s,id){const d=s?.stats?.identity;
+    return s?.stats?.capabilities?.mount==='vehicle'&&s.lock?.id===id&&d?.needs_operator!==true;}
   // 'idle' | 'unsynced' | 'pending' | 'synced' | 'displaced' | 'cancelled'
   status(s,id,now){
     if(id===null||id===undefined)return 'idle';
-    if(this.cancelled===this.key(s,id))return 'cancelled';
+    if(this.cancelled===this.key(s,id))return this.following(s,id)?'synced':'cancelled';
     if(!this.acked||this.acked.key!==this.key(s,id))return this.pending?'pending':'unsynced';
     if(s?.lock?.id===id)return 'synced';
     return now-this.acked.t<this.graceMs?'pending':'displaced';   // the state shown may predate the confirmation
@@ -711,7 +717,13 @@ function trackMark(id,selected,hints,status){
   if(id===selected)return status?.operator?{role:'unsure',text:'NOT CONFIRMED #'+id}:{role:'selected',text:'SELECTED #'+id};
   return {role:'other',text:'PERSON #'+id};
 }
+// A selection the camera did not take. Until the next click nobody new is followed, so the box and
+// the labels must not say "selected". null for every other TargetSync status.
+function clickStatus(sync,id){
+  return sync==='cancelled'?{level:'bad',text:'CLICK NOT ACCEPTED · CLICK #'+id+' AGAIN',operator:true}:null;
+}
 function identityAdvice(status){
+  if(status?.text.startsWith('CLICK NOT ACCEPTED'))return 'Click not accepted • click '+status.text.match(/#\d+/)[0]+' again';
   if(status?.operator&&status.level==='warn')return status.text.match(/#\d+/)[0]+' looks like the selected person • click to confirm';
   if(status?.text.startsWith('PERSON LOST'))return 'Person lost • click them to resume';
   if(status?.level==='bad')return status.text.startsWith('TWO PEOPLE')?'Two people look alike • select again':'Identity lost • select again';
@@ -874,6 +886,6 @@ class MapFit{
   }
   reset(){this.cur=null;this.smaller={};}
 }
-const api={labFlightStatus,mountOf,onboardView,transmitView,recognise,validPeople,cleanName,depthViews,capabilities,rangeReadout,identityStatus,identityAdvice,returnHints,trackMark,labView,labControl,labSourceFor,Unlinker,MapFit,cameraLabel,adoptIdentity,TargetSync,LabLink,Flight,ReturnMatcher,similarity,distance,stereo,stereoPoint,StereoRange,PositionSource,LiveGate,LiveDisplay,decodeCloud,cloudPoints,cloudPivot,cloudProjection,renderCloud,homography,project,inside};
+const api={labFlightStatus,mountOf,onboardView,transmitView,recognise,validPeople,cleanName,depthViews,capabilities,rangeReadout,identityStatus,identityAdvice,returnHints,trackMark,clickStatus,labView,labControl,labSourceFor,Unlinker,MapFit,cameraLabel,adoptIdentity,TargetSync,LabLink,Flight,ReturnMatcher,similarity,distance,stereo,stereoPoint,StereoRange,PositionSource,LiveGate,LiveDisplay,decodeCloud,cloudPoints,cloudPivot,cloudProjection,renderCloud,homography,project,inside};
 if(typeof module!=='undefined')module.exports=api;root.Garuda=api;
 })(typeof globalThis!=='undefined'?globalThis:this);

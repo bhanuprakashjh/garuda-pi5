@@ -492,7 +492,8 @@ envelope: the subject's full upper body (head→hips) must be in frame; verified
 | `GET /api/state` | One JSON state snapshot: tracks, lock, distance, engine, detector, cal, gesture |
 | `GET /api/events` | Server-Sent Events — the same snapshot per processed frame, throttled to ≤10 Hz |
 | `GET /api/mono_range` | Distance/calibration readout (polled by the GUI) |
-| `POST /api/mono_click?x=&y=` | Lock the track under/nearest a click (native pixels) |
+| `POST /api/mono_click?x=&y=` | Lock the track under/nearest a click (native pixels). Refused when the camera is on a vehicle |
+| `POST /api/select_track?id=&epoch=&instance=` | Lock exactly this track. On a vehicle also `click_seq=`, the `frame.seq` the operator clicked on |
 | `POST /api/mono_target?class=` | Lock-by-class |
 | `POST /api/mono_calibrate?dist=` | Add a cal point at the current raw reading |
 | `POST /api/mono_calibrate_reset` | Clear calibration |

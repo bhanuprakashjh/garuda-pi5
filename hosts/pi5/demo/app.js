@@ -44,6 +44,8 @@ function sendTargetSync(req){const done=ok=>targetSync.done(req.token,ok,perform
    .then(r=>{if(bound||r.status!==404)return done(r.ok);
      return fetch('/api/mono_click?x='+(req.track.x+req.track.w/2)+'&y='+(req.track.y+req.track.h/2),{method:'POST',signal:limit()}).then(r2=>r2.ok?r2.json().then(body=>done(!!body&&body.ok===true)):done(false));})
    .catch(()=>done(false));}
+// What this display may say about its target: a click the camera refused comes before identity.
+const selectionStatus=(hints,now)=>Garuda.clickStatus(targetSync.status(S,F.id,now),F.id)||Garuda.identityStatus(S,F.id,hints);
 function clearCalibration(){cal=null;calSignature=null;savedCal=null;calPoints=null;localStorage.removeItem('garuda-floor-v1');$('calConfirm').hidden=true;$('calStatus').textContent='Schematic view. No metric position claim.';F.reset();trail=[];targetTrail=[];}
 $('reset').onclick=()=>{F.reset();hadHold=false;trail=[];targetTrail=[];};
 $('pause').onclick=()=>{F.paused=!F.paused;F.goodSince=null;};
@@ -69,7 +71,7 @@ function updateUI(o,now){
   const age=S&&Number.isFinite(S.age_ms)?Math.max(0,Math.round(S.age_ms+now-F.received)):null;
   const fresh=age!==null&&age<700&&now-F.progress<800&&now-F.received<800;
   $('connection').textContent=fresh?'PERCEPTION LIVE':'WAITING FOR FRESH VIDEO';$('liveDot').className=fresh?'live':'';
-  caps=Garuda.capabilities(S);const hints=Garuda.returnHints(S,F),idn=fresh?Garuda.identityStatus(S,F.id,hints):null;O=V?null:Garuda.onboardView(S,fresh,age,hints);const M=O?O.mode:V?V.mode:F.mode;
+  caps=Garuda.capabilities(S);const hints=Garuda.returnHints(S,F),idn=fresh?selectionStatus(hints,now):null;O=V?null:Garuda.onboardView(S,fresh,age,hints);const M=O?O.mode:V?V.mode:F.mode;
   $('source').textContent=Garuda.cameraLabel(S?.frame.source,caps.distance==='stereo');
   $('videoStatus').hidden=fresh&&!videoError;$('videoStatus').textContent=videoError?'Video connection interrupted':(age===null?'Connecting to the camera…':'Observations stale — simulation holds');
   $('welcome').hidden=F.id!==null||calPoints!==null;
@@ -124,7 +126,7 @@ function updateUI(o,now){
 }
 function drawOverlay(){const {g,w,h}=canvas('overlay');if(!S)return;const a=fitImage();
   const poly=calPoints||cal?.points;if(poly?.length){g.strokeStyle='#6de3e1';g.fillStyle='#6de3e115';g.lineWidth=2;g.beginPath();poly.forEach((p,i)=>{const x=a.ox+p.x*a.fw*a.k,y=a.oy+p.y*a.fh*a.k;i?g.lineTo(x,y):g.moveTo(x,y);});if(cal)g.closePath();g.stroke();g.fill();poly.forEach((p,i)=>{g.fillStyle='#6de3e1';g.fillText(String(i+1),a.ox+p.x*a.fw*a.k+5,a.oy+p.y*a.fh*a.k-5);});}
-  const hints=Garuda.returnHints(S,F),idn=Garuda.identityStatus(S,F.id,hints);
+  const hints=Garuda.returnHints(S,F),idn=selectionStatus(hints,performance.now());
   S.tracks.filter(t=>t.label==='person').forEach(t=>{const x=a.ox+t.x*a.k,y=a.oy+t.y*a.k,ww=t.w*a.k,hh=t.h*a.k,mark=Garuda.trackMark(t.id,F.id,hints,idn),other=mark.role==='other',selected=mark.role==='selected';
     g.strokeStyle=other?'#ffffff70':selected&&!t.coasting?'#6de3e1':'#ffbf69';g.lineWidth=other?1:mark.role==='proposed'?5:3;g.setLineDash(t.coasting||mark.role==='similar'||mark.role==='unsure'?[6,5]:[]);g.strokeRect(x,y,ww,hh);g.setLineDash([]);g.font='600 12px sans-serif';const text=mark.text+(F.nameOf(t.id)?' · '+F.nameOf(t.id).toUpperCase():'');g.fillStyle=other?'#edf3fa':selected?'#6de3e1':'#ffbf69';g.fillText(text,x+5,Math.max(15,y-7));});
   if(F.gesturesEnabled)for(const t of S.tracks){if(!t.kpts||t.coasting)continue;g.strokeStyle=t.id===F.id?'#6de3e1':'#ffffff66';g.lineWidth=2;for(const [i,j]of[[5,6],[5,7],[7,9],[6,8],[8,10],[5,11],[6,12],[11,12]]){const p=t.kpts[i],q=t.kpts[j];if(p[2]<.35||q[2]<.35)continue;g.beginPath();g.moveTo(a.ox+p[0]*a.k,a.oy+p[1]*a.k);g.lineTo(a.ox+q[0]*a.k,a.oy+q[1]*a.k);g.stroke();}}

@@ -74,10 +74,23 @@ def test_vehicle_requires_the_original_observation_and_unbroken_visibility():
     publish(42, 100.05, tracks)
     assert select_by_id(s, "proc", req, 100.06, vehicle=True)[0]
     assert not select_by_id(s, "proc", q(**dict(GOOD, id=7)), 100.06, vehicle=True)[0]
-    assert not select_by_id(s, "proc", req, 100.31, vehicle=True)[0]
+    assert select_by_id(s, "proc", req, 100.69, vehicle=True)[0]          # slow camera and Wi-Fi, never out of view
+    assert not select_by_id(s, "proc", req, 100.71, vehicle=True)[0]
     assert not select_by_id(s, "proc", req, 100.06, vehicle=False)[0]
     publish(43, 100.1, tracks[1:])
     publish(44, 100.15, tracks)
     assert not select_by_id(s, "proc", req, 100.16, vehicle=True)[0]
     req["click_seq"] = ["44"]
     assert select_by_id(s, "proc", req, 100.16, vehicle=True)[0]
+
+
+def test_a_click_does_not_outlive_a_stretch_nobody_observed():
+    from mono_state import click_frames
+    for gap, ok in ((0.25, True), (0.35, False)):
+        s = state()
+        tracks = s["tracks_full"]
+        s.update(t=100., frame_seq=41, click_frames=click_frames(s, s["frame_epoch"], 41, 100., tracks))
+        t = 100. + gap                                   # visible before and after, no frame in between
+        s.update(click_frames=click_frames(s, s["frame_epoch"], 42, t, tracks), t=t, frame_seq=42)
+        assert select_by_id(s, "proc", q(**dict(GOOD, id=7, click_seq=41)), t + .01, vehicle=True)[0] is ok
+        assert select_by_id(s, "proc", q(**dict(GOOD, id=7, click_seq=42)), t + .01, vehicle=True)[0]

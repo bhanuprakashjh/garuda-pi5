@@ -484,6 +484,7 @@ def test_a_command_computed_across_a_mount_or_selection_change_is_never_installe
     """astra-0092: the boundary arrives while a frame's command is in flight."""
     g = mono
     time.sleep(max(0.0, (CLOCK["t"] or 0) + 1 / 15 - time.monotonic()) + 0.01)
+    CLOCK["t"] = max(CLOCK["t"] or 0, time.monotonic() - 0.01)   # nor behind it, whichever test ran before
     for n in range(4):
         assert published(g, push(g, "W" + change, n, dt=0.001))
     with g._lock:
@@ -759,3 +760,38 @@ def test_vehicle_click_is_consumed_once(aboard):
     click = page.request(tid, page.frame())
     assert page.post(click)["ok"]
     assert not page.post(click)["ok"]
+
+
+@pytest.mark.parametrize("reid", [False, True])
+@pytest.mark.parametrize("stall", [0.2, 0.6, 1.2])
+def test_a_camera_stall_right_after_an_accepted_click_is_a_loss_too(aboard, reid, stall):
+    _, det, start = aboard
+    page, tid = start(reid)
+    page.click(tid)
+    time.sleep(stall)                                    # no frame at all: nobody knows who was there
+    CLOCK["t"] = time.monotonic()
+    after = page.frames(6)
+    assert visible(after[-1]) == [tid]
+    assert after[-1]["onboard"]["valid"] is (stall < 0.3)
+    assert after[-1]["stats"]["identity"]["needs_operator"] is (stall > 0.3)
+
+
+def test_a_slow_frame_already_in_work_when_the_click_arrives_does_not_undo_it(aboard):
+    g, det, start = aboard
+    page, tid = start(False)
+    hold = threading.Event()
+    request = page.request(tid, page.frame())
+    det.holds = [hold]                                   # about 7 frames per second: 0.14 s in the detector
+    push(g, "R", 6000, dt=.14)
+    assert page.post(request)["ok"]                      # accepted while that frame is being worked on
+    hold.set()
+    time.sleep(.1)
+    CLOCK["t"] += .13
+    assert page.frames(3)[-1]["onboard"]["valid"]
+
+
+def test_a_coordinate_click_on_a_vehicle_says_where_to_select(aboard):
+    _, _, start = aboard
+    page, _ = start(False)
+    answer = page.post("/api/mono_click?x=620&y=360")
+    assert answer["ok"] is False and "/demo" in answer["reason"]

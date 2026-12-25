@@ -2,7 +2,7 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
-const {Flight,TargetSync,identityStatus,identityAdvice,onboardView,returnHints,trackMark}=require('./controller');
+const {Flight,TargetSync,identityStatus,identityAdvice,onboardView,returnHints,trackMark,clickStatus}=require('./controller');
 const look=(i=0)=>{const a=Array(128).fill(0);a[i]=Math.SQRT1_2;a[64+i]=Math.SQRT1_2;return a;};
 const person=(id,over={})=>({id,label:'person',conf:.9,coasting:false,x:100*id,y:50,w:80,h:300,appearance:look(),...over});
 const block=over=>({target:7,confirmed:false,state:'searching',reason:'',recovery:'operator',basis:'appearance',needs_operator:true,
@@ -113,4 +113,31 @@ test('after a detector or camera restart the old number is not selected again',(
   const src=fs.readFileSync(path.join(__dirname,'app.js'),'utf8'),a=src.indexOf('  {const req=targetSync.next('),b=src.indexOf('\n',a);
   assert.ok(a<0,'app.js must ask whether the selection is still current before asserting it');
   assert.match(src,/if\(F\.selectionCurrent\(S\)\)\{const req=targetSync\.next\(S,F\.id,now\)/);
+});
+
+// ---- a camera on a vehicle: one click, one frame ---------------------------------------------------
+const aboard=(seq,ids,over={})=>{const s=state(ids,over);s.frame={...s.frame,seq};s.stats={...s.stats,capabilities:{mount:'vehicle'}};return s;};
+test('a double click is not reported as refused when the camera took the first one',()=>{
+  const y=new TargetSync();y.forget(aboard(10,[9]),9);
+  const first=y.next(aboard(10,[9]),9,0);y.forget(aboard(11,[9]),9);                  // second click before the reply
+  assert.equal(y.done(first.token,true,40),false);
+  const second=y.next(aboard(12,[9]),9,200);assert.equal(second.clickSeq,11);y.done(second.token,false,240);
+  assert.equal(y.status(aboard(13,[9],{lock:{id:9}}),9,300),'synced');
+  assert.equal(y.status(aboard(13,[9],{lock:{id:7}}),9,300),'cancelled');               // the camera is on somebody else
+  const lost=aboard(14,[9],{lock:{id:9}});lost.stats.identity=block({target:9});
+  assert.equal(y.status(lost,9,300),'cancelled');                                        // on them, but waiting for a click
+  y.next(aboard(13,[9],{lock:{id:9}}),9,310);                                            // the page saw the camera follow
+  assert.notEqual(y.status(lost,9,9000),'cancelled');                                    // a later loss is a loss, not an old refusal
+});
+test('a refused click is shown as not accepted, never as the selected person',()=>{
+  const none={proposal:null,similar:[]};
+  assert.equal(clickStatus('synced',9),null);assert.equal(clickStatus('pending',9),null);
+  const s=clickStatus('cancelled',9);
+  assert.deepEqual(s,{level:'bad',text:'CLICK NOT ACCEPTED · CLICK #9 AGAIN',operator:true});
+  assert.equal(trackMark(9,9,none,s).text,'NOT CONFIRMED #9');
+});
+test('a raised hand cannot choose the person a vehicle follows; the page asks for a click',()=>{
+  const f=new Flight();f.gesturesEnabled=true;const s=aboard(3,[9]);s.tracks[0].gesture={name:'follow_me'};
+  f.receive(s,0);assert.equal(f.id,9);
+  const y=new TargetSync();assert.equal(y.next(s,f.id,10),null);assert.equal(y.status(s,9,20),'cancelled');
 });

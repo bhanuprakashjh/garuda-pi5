@@ -196,14 +196,20 @@ SELECT_MAX_AGE_S = 0.7      # same bound the display uses for "fresh" observatio
 
 # A fresh state cannot make a stale click valid. Keep only recent vehicle frames and the
 # people continuously visible since each. A single missed observation invalidates a
-# pending click, independently of the grace period for an already confirmed track.
-CLICK_WINDOW_S = 0.30
+# pending click, independently of the grace period for an already confirmed track, and so does
+# a stretch without frames longer than CLICK_GAP_S: nobody knows who was there meanwhile.
+# These two rules are what protects the click. Its total age only has to cover inference,
+# streaming, Wi-Fi and the way back, so it uses the same bound as every other observation.
+CLICK_WINDOW_S = SELECT_MAX_AGE_S
+CLICK_GAP_S = 0.30
 
 
 def click_frames(state, epoch, seq, captured, tracks):
     visible = frozenset(int(t[0]) for t in tracks
                         if t[1] == "person" and not (len(t) > 7 and t[7]))
     history = state.get("click_frames", {}) if epoch == state.get("frame_epoch") else {}
+    if history and captured - max(stamp for stamp, _ in history.values()) > CLICK_GAP_S:
+        history = {}
     frames = {key: (stamp, ids & visible) for key, (stamp, ids) in history.items()
               if 0 < captured - stamp <= CLICK_WINDOW_S and ids & visible}
     if visible:

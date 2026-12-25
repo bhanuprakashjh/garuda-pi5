@@ -28,6 +28,9 @@ The 300 ms position age and clock skew bounds are provisional. Measure the actua
   highlights the likely person, or everyone who looks alike, and never selects by itself. `GARUDA_MONO_RECOVERY=auto` restores automatic
   recovery for simulation with a fixed camera; it is ignored with `GARUDA_MONO_MOUNT=vehicle`. Not covered: a swap with no gap, when
   someone crosses in front and takes over the track. Watch the box when people cross.
+- A click counts for the camera frame it was made on. If that person was missed in any frame before the click arrives, if the camera
+  stalled for more than 0.3 s, or if the click took more than 0.7 s, the page says `CLICK NOT ACCEPTED` and nobody new is followed:
+  click again. On a vehicle only `/demo` can select. The plain page at `/`, the portal and a raised hand cannot.
 - `test_booth_yaw.py`: offline tests (`python3 -m pytest -q test_booth_yaw.py`).
 - `booth_setup_once.sh`: one-time Pi setup (systemd camera service with `garuda-mono.env`, hotspot + Ethernet at boot,
   bridge copy, stream patch).
