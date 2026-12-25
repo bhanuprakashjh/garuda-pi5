@@ -66,3 +66,5 @@ for speed in (.55, .75, 1.2, 1.43, 1.5):
 PY
 )
 ```
+
+See [Rathi booth bridge trials](BOOTH.md) for the separate yaw-only comparison using upstream PX4 command and transport code.

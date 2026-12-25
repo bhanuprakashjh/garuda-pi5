@@ -1,0 +1,6 @@
+run,path,walker_mps,cap_rad_s,peak_mps,last_walking_sec_mps,max_gap_m,stop_gap_m,min_gap_m,end_gap_m,peak_yaw_deg_s,peak_error_deg,final_3s_heading_span_deg,final_3s_gap_span_m,first_miss_s,miss_frames,end_mode,peak_vio_cm,gps,vision,offboard,failsafe,landed,edge_frames,peak_cmd_rad_s,peak_sent_rad_s,n_ticks,max_age_ms,max_tick_ms,span_after_3s_deg,overshoot_deg,last_outside_2deg_s,replayed_ticks
+booth25,arc,1.2,0.25,0.0404,0.0237,3.0198,3.0016,2.9844,2.9933,21.2269,81.4095,0.0043,0.0028,4.396,167,wait,2.905,False,True,True,False,True,23,0.5,0.25,301,156.0,72.0,0.0259,0.2769,0.0,361
+booth40,arc,1.2,0.4,0.0358,0.0073,3.0248,3.0088,2.9844,3.0184,26.9376,21.9854,0.0279,0.0023,,0,follow,2.9756,False,True,True,False,True,0,0.4287,0.4,302,160.0,76.0,1.5362,1.4762,2.1,362
+booth50,arc,1.2,0.5,0.0356,0.0084,3.0203,2.9938,2.9936,3.0098,27.6886,21.9294,0.0306,0.0039,,0,follow,3.5774,False,True,True,False,True,0,0.4263,0.4263,301,144.0,76.0,1.424,1.2235,2.112,361
+brisk40,arc,1.5,0.4,0.0424,0.0125,3.0207,2.9905,2.9816,3.0026,32.3136,38.6912,0.0463,0.003,,0,follow,3.5662,False,True,True,False,True,29,0.5,0.4,301,160.0,72.0,2.7407,1.5622,2.9,361
+brisk50,arc,1.5,0.5,0.0505,0.0088,3.0213,2.9809,2.9761,2.9943,33.6819,26.8629,0.0343,0.0013,,0,follow,3.7161,False,True,True,False,True,0,0.5,0.5,301,156.0,92.0,2.3471,2.1075,2.912,361

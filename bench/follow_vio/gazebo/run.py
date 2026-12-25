@@ -141,13 +141,25 @@ def run(src, live, out, scenario):
                 break
             if sitl.poll() != None:
                 raise RuntimeError("SITL boot failed")
-        rx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        rx.bind(("127.0.0.1", 0))
+        booth = scenario in CASES and CASES[scenario].policy == "booth"
+        if booth:
+            from booth_trial import trial, upstream
+
+            modules = upstream(out.parent)
+            link = modules[0].FcLink("127.0.0.1:0", "127.0.0.1", int(instance) + 1)
+            rx = link.sock
+            resources.callback(rx.close)
+        else:
+            rx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            rx.bind(("127.0.0.1", 0))
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as tmp:
             tmp.bind(("127.0.0.1", 0))
             port = tmp.getsockname()[1]
         px(f"mavlink start -u {port} -o {rx.getsockname()[1]} -t 127.0.0.1 -m minimal")
         px("mavlink boot_complete")
+        if booth:
+            for stream in ("ATTITUDE", "LOCAL_POSITION_NED"):
+                px(f"mavlink stream -u {port} -s {stream} -r 30")
 
         def heartbeat():
             encoder = mav.MAVLink(None, srcSystem=255, srcComponent=190)
@@ -246,7 +258,10 @@ def run(src, live, out, scenario):
         from exercise import exercise
 
         try:
-            exercise(vio, move, px, rx, port, scenario, int(instance) + 1)
+            if booth:
+                trial(vio, move, px, link, port, scenario, modules)
+            else:
+                exercise(vio, move, px, rx, port, scenario, int(instance) + 1)
             Path("complete.txt").write_text("scenario ended")
         except Exception as failure:
             Path("aborted.txt").write_text(repr(failure))

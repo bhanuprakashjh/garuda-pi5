@@ -36,7 +36,11 @@ def measures(path):
     delta = np.array([np.subtract(r["walker"], r["truth"][:2]) for r in rows])
     residual = np.arctan2(delta[:, 1], delta[:, 0]) - np.interp(times, ta, angle)
     error = np.abs(np.degrees(np.angle(np.exp(1j * residual))))
-    stop = {"straight": 4.0, "arc": 6.0, "corner": 2.5 + (1.5 * math.pi / 2 + 3) / case.speed}[case.path]
+    stop = {
+        "straight": 4.0,
+        "arc": 7.2 / case.speed if case.policy == "booth" else 6.0,
+        "corner": 2.5 + (1.5 * math.pi / 2 + 3) / case.speed,
+    }[case.path]
     missing = [r["t"] for r in rows if r["t"] >= 0 and not any(p["kind"] == 0 for p in r["people"])]
     return dict(
         run=path.name,

@@ -149,3 +149,33 @@ def test_buffer_reduces_lead_only_when_moving():
             assert 0 < buffered < plain
         else:
             assert buffered == pytest.approx(plain)
+
+
+def test_booth_snapshot_uses_measured_box_and_never_commands_translation(monkeypatch):
+    from booth_trial import snapshot
+
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[3] / "services/garuda-follow"))
+    from live_onboard import validate
+    from onboard_command import OnboardFollower
+
+    camera = OnboardFollower()
+    people = stereo()
+    people[0]["box"] = [50, 130, 80, 110]
+    snapshot(camera, 1_000_000_000, people)
+    s = snapshot(camera, 1_064_000_000, people)
+    cmd, _ = validate(s, 120.0, 120.0)
+    assert cmd["yaw_rate"] < 0 and cmd["forward_vel"] == cmd["vertical_vel"] == 0.0
+    assert validate(s, 401.0, 401.0)[0] is None
+    for people in ([], stereo(True)):
+        assert validate(snapshot(camera, 1_128_000_000, people), 100.0, 100.0)[0] is None
+
+
+def test_brisk_and_normal_booth_trials_use_same_arc():
+    from speeds import CASES, trajectory
+
+    for fraction in np.linspace(0, 1, 101):
+        expected = trajectory(CASES["booth25"], fraction * 6.0)
+        for name in ("booth40", "booth50", "brisk40", "brisk50"):
+            case = CASES[name]
+            assert trajectory(case, fraction * 7.2 / case.speed) == pytest.approx(expected)
+    assert trajectory(CASES["brisk50"], 15.0) == pytest.approx(expected)

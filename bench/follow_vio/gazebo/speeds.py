@@ -14,6 +14,11 @@ class Case:
 
 
 CASES = {
+    "booth25": Case("booth", 0.25, 1.2, "arc", 15.0),
+    "booth40": Case("booth", 0.40, 1.2, "arc", 15.0),
+    "booth50": Case("booth", 0.50, 1.2, "arc", 15.0),
+    "brisk40": Case("booth", 0.40, 1.5, "arc", 15.0),
+    "brisk50": Case("booth", 0.50, 1.5, "arc", 15.0),
     "slow": Case("original", 0.25, 0.55),
     "original": Case("original", 0.25),
     "raised": Case("raised", 0.25),
@@ -35,7 +40,11 @@ def trajectory(case, t):
     t = max(0.0, t)
     if case.path == "arc":
         # Yaw-only comparison. Hold XYZ while the walker moves around the takeoff point.
-        a = min(6.0, t) * case.speed / 3
+        a = (
+            min(7.2 / case.speed, t) * case.speed / 3
+            if case.policy == "booth"
+            else min(6.0, t) * case.speed / 3
+        )
         return 3 * math.cos(a), 3 * math.sin(a), a
     if case.path == "corner":
         # Straight walk followed by a continuous quarter-circle into the side aisle.

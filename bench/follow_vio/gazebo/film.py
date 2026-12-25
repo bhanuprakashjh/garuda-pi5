@@ -14,6 +14,11 @@ from room import WALLS
 from speeds import CASES
 
 TITLE = {
+    "brisk40": "Rathi booth bridge   /   0.40 rad/s   /   brisk",
+    "brisk50": "Rathi booth bridge   /   0.50 rad/s   /   brisk",
+    "booth25": "Rathi booth bridge   /   0.25 rad/s",
+    "booth40": "Rathi booth bridge   /   0.40 rad/s",
+    "booth50": "Rathi booth bridge   /   0.50 rad/s",
     "straight50": "1.20 m/s walk   /   Damped yaw + braking room",
     "yawfix": "1.20 m/s corner   /   Damped yaw, 0.50 rad/s",
     "damped": "1.20 m/s corner   /   Braking room, 0.50 rad/s",
@@ -127,10 +132,19 @@ def draw(root, rows, i):
         delta = np.subtract(nxt["truth"][:2], prev["truth"][:2])
         speed = np.linalg.norm(delta) / max(0.001, nxt["t"] - prev["t"])
         third = ("DRONE SPEED", f"{speed:.2f} m/s")
+    second = ("STEREO GAP", "—" if r["gap"] is None or r["mode"] == "hold" else f"{r['gap']:.2f} m")
+    booth = key in CASES and CASES[key].policy == "booth"
+    if booth:
+        p = next((p for p in r["people"] if p["kind"] == 0), None)
+        second = ("IMAGE OFFSET", "Out of view" if p is None else f"{math.degrees(p['offset']):+.1f}°")
+        third = (
+            "WALKER SPEED",
+            f"{CASES[key].speed:.2f} m/s" if 0 <= r["t"] < 7.2 / CASES[key].speed else "Stopped",
+        )
     for j, (name, value) in enumerate(
         [
             ("TRUE GAP", f"{r['actual_gap']:.2f} m"),
-            ("STEREO GAP", "—" if r["gap"] is None or r["mode"] == "hold" else f"{r['gap']:.2f} m"),
+            second,
             third,
         ]
     ):
@@ -148,7 +162,7 @@ def draw(root, rows, i):
         "bypass": "Passing the barrier using stereo waypoints",
         "hold": "Holding position",
     }.get(r["mode"], r["mode"])
-    if key in CASES and CASES[key].policy == "yaw" and r["mode"] in ("follow", "turn"):
+    if key in CASES and CASES[key].policy in ("yaw", "booth") and r["mode"] in ("follow", "turn"):
         note = "Yaw only. Holding position."
     if r["reason"]:
         note += "  /  " + r["reason"]
