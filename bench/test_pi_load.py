@@ -1,0 +1,129 @@
+"""Pi load comparison: arithmetic on synthetic rows and one run against a small local server."""
+import json
+import os
+import subprocess
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import pytest
+
+sys.path.insert(0, os.path.dirname(__file__))
+import pi_load as m  # noqa: E402
+
+
+def frame(recv, seq, age=100., epoch="e:0", instance="p"):
+    return dict(recv=recv, seq=seq, age_ms=age, epoch=epoch, instance=instance)
+
+
+def test_gaps_are_between_captures_not_arrivals():
+    # The third result arrives late, but its picture was taken on time.
+    rows = [frame(1.00, 1), frame(1.07, 2), frame(1.60, 3, age=560.), frame(1.65, 4, age=543.)]
+    g = m.frame_gaps(rows)
+    assert g["frames"] == 4 and g["over_300_ms"] == 0 and g["max_ms"] == pytest.approx(70, abs=1)
+
+
+def test_a_long_gap_is_counted_and_repeats_are_not_frames():
+    rows = [frame(1.0, 1), frame(1.1, 1, age=200.), frame(1.5, 2), frame(1.57, 3)]
+    g = m.frame_gaps(rows)
+    assert g["frames"] == 3 and g["over_300_ms"] == 1 and g["max_ms"] == pytest.approx(500)
+
+
+def test_a_restart_is_not_a_gap():
+    g = m.frame_gaps([frame(1., 5), frame(9., 1, epoch="e:1"), frame(9.07, 2, epoch="e:1")])
+    assert g["over_300_ms"] == 0 and g["restarts"] == 1
+
+
+def test_click_age_is_the_worst_moment_to_click():
+    # 100 ms old when sent, up to 80 ms until the page has a newer one, 40 ms there and back.
+    c = m.click_age([frame(1.0, 1), frame(1.08, 2), frame(1.16, 3)], [40., 40.])
+    assert c["p95_ms"] == pytest.approx(220) and c["over_700_ms"] == 0
+    slow = m.click_age([frame(1.0, 1, age=400.), frame(1.2, 2, age=400.)], [150.])
+    assert slow["over_700_ms"] == 1
+    assert m.click_age([], [])["max_ms"] is None
+
+
+class Fake(BaseHTTPRequestHandler):
+    transmit = dict(request="off", listeners=dict(fc=dict(alive=False)))
+    protocol_version = "HTTP/1.0"
+
+    def log_message(self, *a):
+        pass
+
+    def state(self):
+        n = int(time.monotonic() * 15)
+        return dict(age_ms=90, frame=dict(seq=n, epoch="e:0", source="csi"), tracks=[], lock={}, distance={},
+                    transmit=self.transmit,
+                    stats=dict(instance="p", inferences=n, fps=15., temp_c=50., reid=dict(crops=2, ms=11.)))
+
+    def do_GET(self):
+        self.send_response(200); self.end_headers()
+        if self.path.startswith("/api/events"):
+            try:                                                # the detector idled until now: its last result is old
+                self.wfile.write(b"data: " + json.dumps(dict(self.state(), age_ms=5000)).encode() + b"\n\n"); time.sleep(.1)
+                while True:
+                    self.wfile.write(b"data: " + json.dumps(self.state()).encode() + b"\n\n"); time.sleep(1 / 15)
+            except OSError:
+                return
+        self.wfile.write(json.dumps(self.state()).encode())
+
+
+@pytest.fixture
+def server():
+    s = ThreadingHTTPServer(("127.0.0.1", 0), Fake); s.daemon_threads = True
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{s.server_port}"
+    s.shutdown()
+
+
+def test_a_run_with_a_second_workload_and_its_report(server, tmp_path):
+    vio = ("import json,time;time.sleep(.3);print('noise');print(json.dumps(dict(stopped_by='end of input',"
+           "counts=dict(pairs_sent=30,states=29,frames_dropped_by_runner=1),delay_ms=dict(median=40.,p95=54.,max=80.))))")
+    a = m.run(server, "camera", 3, tmp_path / "a", interval=.5)
+    b = m.run(server, "camera + VIO", 3, tmp_path / "b", command=[sys.executable, "-c", vio], interval=.5)
+    assert a["frame_gaps"]["frames"] > 10 and a["frame_gaps"]["over_300_ms"] == 0 and a["workload"] is None
+    assert b["workload"]["exit"] == 0 and b["workload"]["result"]["counts"]["states"] == 29
+    assert b["workload"]["covered_s"] < 2                       # it ended early: the run was not loaded throughout
+    text = m.report([tmp_path / "a", tmp_path / "b"])
+    assert "| camera |" in text and "| camera + VIO |" in text and "29/30" in text
+    assert "ended after" in text
+
+
+def test_a_stopped_workload_may_still_write_its_summary(server, tmp_path):
+    # garuda-vio's feeder writes its result on Ctrl+C, not on a plain kill.
+    vio = ("import json,time\ntry: time.sleep(60)\nexcept KeyboardInterrupt: print(json.dumps(dict(stopped_by='interrupted',"
+           "counts=dict(pairs_sent=20,states=20,frames_dropped_by_runner=0),delay_ms=dict(p95=50.))))")
+    m.run(server, "vio", 2, tmp_path / "v", command=[sys.executable, "-c", vio], interval=.5)
+    text = m.report([tmp_path / "v"])
+    assert "20/20 poses" in text and "ended after" not in text
+
+
+def test_click_ignores_the_idle_start(server, tmp_path):
+    c = m.click(server, 3, tmp_path / "click.json")
+    assert c["clicks"] > 5 and c["max_ms"] < 400 and json.loads((tmp_path / "click.json").read_text()) == c
+
+
+def test_a_workload_still_running_at_the_end_is_stopped(server, tmp_path):
+    r = m.run(server, "x", 2, tmp_path / "x", command=[sys.executable, "-c", "import time;time.sleep(60)"], interval=.5)
+    assert r["workload"]["exit"] == "stopped at the end of the run"
+
+
+@pytest.mark.parametrize("transmit", [dict(request="fc", listeners={}), dict(request="off", listeners=dict(fc=dict(alive=True)))])
+def test_refuses_while_something_could_send_to_a_vehicle(server, tmp_path, monkeypatch, transmit):
+    monkeypatch.setattr(Fake, "transmit", transmit)
+    with pytest.raises(SystemExit, match="REFUSED"):
+        m.run(server, "x", 2, tmp_path / "x")
+    assert not (tmp_path / "x").exists()
+
+
+def test_refuses_while_the_booth_bridge_runs(server, tmp_path):
+    # The bridge reads the camera without registering there, so only its process shows it.
+    script = tmp_path / "booth_yaw_bridge.py"; script.write_text("import time; time.sleep(30)")
+    p = subprocess.Popen([sys.executable, str(script)])
+    try:
+        time.sleep(.3)
+        with pytest.raises(SystemExit, match="booth_yaw_bridge"):
+            m.run(server, "x", 2, tmp_path / "x")
+    finally:
+        p.kill(); p.wait()
