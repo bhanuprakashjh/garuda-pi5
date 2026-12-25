@@ -71,3 +71,20 @@ def test_sitl_input():
     ]:
         with pytest.raises(ValueError):
             validate_request({**q, **update})
+
+
+def test_incomplete_boot_is_not_a_score(tmp_path):
+    from survey_score import evaluate
+
+    (tmp_path / "scenario.txt").write_text("survey-wall")
+    record = evaluate(tmp_path)
+    assert record["outcome"] == "incomplete"
+    assert not record["accepted"]
+
+
+def test_survey_checks_config_before_starting_simulator(monkeypatch, tmp_path):
+    import run
+
+    monkeypatch.setattr(run, "__file__", str(tmp_path / "gazebo" / "run.py"))
+    with pytest.raises(FileNotFoundError, match="simulation_config.json"):
+        run.run(tmp_path, tmp_path, tmp_path, "survey-loop")

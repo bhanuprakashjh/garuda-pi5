@@ -23,6 +23,8 @@ def run(src, live, out, scenario, request=None):
     if scenario.startswith("survey-"):
         from survey import TARGETS, validate_request
 
+        if not (Path(__file__).resolve().parents[1] / "simulation_config.json").is_file():
+            raise FileNotFoundError("Missing bench/follow_vio/simulation_config.json. Extract the whole kit.")
         if scenario == "survey-plan":
             validate_request(request)
         elif scenario not in TARGETS or request is not None:
@@ -269,8 +271,6 @@ def run(src, live, out, scenario, request=None):
         for j in range(5):
             wait(2)
             print(vio.counts, vio.latest)
-        from exercise import exercise
-
         try:
             if scenario.startswith("survey-"):
                 from survey import fly
@@ -279,6 +279,8 @@ def run(src, live, out, scenario, request=None):
             elif booth:
                 trial(vio, move, px, link, port, scenario, modules)
             else:
+                from exercise import exercise
+
                 exercise(vio, move, px, rx, port, scenario, int(instance) + 1)
             Path("complete.txt").write_text("scenario ended")
         except Exception as failure:

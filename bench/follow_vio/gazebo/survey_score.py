@@ -23,11 +23,11 @@ EXPECTED = {
 
 def evaluate(path):
     scenario = (path / "scenario.txt").read_text()
-    report = summarize(path)
-    report.update(scenario=scenario, accepted=False, expected=EXPECTED[scenario])
+    report = {"scenario": scenario, "accepted": False, "expected": EXPECTED[scenario]}
     if not (path / "complete.txt").exists() or (path / "aborted.txt").exists():
         report.update(outcome="incomplete")
         return report
+    report = {**summarize(path), **report}
     rows = records(path / "mission.jsonl")
     if not rows:
         raise ValueError("no mission samples")
