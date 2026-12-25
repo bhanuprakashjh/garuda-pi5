@@ -403,3 +403,54 @@ def test_a_weak_stranger_on_the_old_id_does_not_block_the_right_person_on_a_new_
     for i in range(60):
         d = o.update(1 + i / 15, [_box_person(7, 10, [0.0, 1.0], 0.42), _box_person(9, 200, [1.0, 0.0])])
     assert d["confirmed"] and d["target"] == 9
+
+
+def test_ambiguous_return_cannot_blacklist_the_better_original_or_promote_the_runner_up():
+    for original, other in [(1., 1.), (1., .95), (.96, .90), (.95, .87)]:
+        o = _returning()
+        target = _box_person(7, 10, [original, np.sqrt(1 - original**2)])
+        bystander = _box_person(9, 200, [other, np.sqrt(1 - other**2)])
+        for i in range(60):
+            d = o.update(1 + i / 15, [target, bystander])
+            assert d["target"] == 7 and not d["confirmed"]
+            assert 7 not in o.rejected and o.binds == 0
+        for i in range(10):
+            d = o.update(5 + i / 15, [target])
+        assert d["confirmed"] and d["target"] == 7
+
+
+def test_midrange_similarity_is_insufficient_to_confirm_or_reject():
+    o = _returning()
+    for i in range(60):
+        d = o.update(1 + i / 15, [_box_person(7, 10, [.75, np.sqrt(1 - .75**2)])])
+        assert not d["confirmed"]
+    assert 7 not in o.rejected
+    for i in range(10):
+        d = o.update(5 + i / 15, [_box_person(7, 10, [1., 0.])])
+    assert d["confirmed"] and d["target"] == 7
+
+
+def test_paused_ambiguity_preserves_prior_negative_evidence():
+    o = _returning()
+    stranger = _box_person(7, 10, [0., 1.])
+    good = _box_person(7, 10, [1., 0.])
+    similar = _box_person(9, 200, [.95, np.sqrt(1 - .95**2)])
+    for i in range(15):
+        o.update(1 + i / 15, [stranger])
+    before = o.verify_elapsed
+    assert 0 < before < o.verify_s
+    for i in range(15, 45):
+        o.update(1 + i / 15, [good, similar])
+    assert o.verify_elapsed == before and not o.rejected
+    for i in range(45, 60):
+        o.update(1 + i / 15, [stranger])
+    assert 7 in o.rejected
+
+
+def test_a_lasting_tie_on_the_original_id_tells_the_operator_to_select_again():
+    o = _returning()
+    for i in range(60):
+        d = o.update(1 + i / 15, [_box_person(7, 10, [1.0, 0.0]), _box_person(9, 200, [0.95, np.sqrt(1 - 0.95**2)])])
+    assert d["state"] == "ambiguous" and "select again" in d["reason"]      # the page shows SELECT AGAIN for this state
+    o.select(7, 6.0)
+    assert o.update(6.0, [_box_person(7, 10, [1.0, 0.0])])["confirmed"]

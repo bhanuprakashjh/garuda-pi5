@@ -296,14 +296,16 @@ class IdentityOwner:
                 return self.summary(now)
             # Not the clear best this frame: the run of agreeing frames is broken either way.
             self.candidate = None if (self.candidate or {}).get("id") == self.tid else self.candidate
-            readable = reliable(me) and not me.get("cached") and self.score(me.get("emb")) is not None
-            if best is None and not readable:
-                # A weak detection or missing crop says nothing about who this is. Rejecting an ID
-                # lasts until the next operator selection, so it must never follow from no evidence.
-                self.state, self.reason = "verifying", "waiting for a clear look at the selected person"
+            # _best can decline because of a tie, a gate, or a sub-threshold
+            # match. None of those alone disproves the current identity.
+            score = self.score(me.get("emb")) if reliable(me) and not me.get("cached") else None
+            mismatch = score is not None and score < self.reject_score
+            if best is None and not mismatch:
+                self.candidate = None
+                self.state = "ambiguous" if why.startswith("two candidates") else "verifying"
+                self.reason = why
                 return self.summary(now)
-            # A readable mismatch, or someone else clearly matching. Give it verify_s of that;
-            # then this ID is no longer trusted.
+            # Only a clear contradiction or a different, eligible winner counts.
             self.verify_elapsed += step
             if self.verify_elapsed > self.verify_s:
                 self.rejected.add(self.tid)
