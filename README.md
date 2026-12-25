@@ -1,5 +1,13 @@
 # garuda-pi5 — Garuda SDK bench tier (Raspberry Pi 5 + Hailo-10H)
 
+## Chennai team · evaluation 1.1
+
+**[Download the tested kit](https://github.com/bhanuprakashjh/garuda-pi5/releases/download/v2026.12.25-chennai-bench.1/GARUDA-Chennai-Bench-1.1.zip)** · [Integration, checks and feedback](release/chennai-1.1/README.md) · [Release and checksums](https://github.com/bhanuprakashjh/garuda-pi5/releases/tag/v2026.12.25-chennai-bench.1)
+
+Extract the kit on a laptop and open `START-HERE.html`. Use the packaged Pi folder only on an isolated, provisioned bench. Keep the working aircraft build unchanged. The source tree includes other launchers and older guides. The Chennai procedure is in the named kit.
+
+---
+
 ## Test the 18 November 2026 source preview
 
 **[Start here: choose a test for your equipment](docs/TESTING_2026-11-18.md).** The guide includes commands, expected results and the evidence to keep. Use tag `v2026.11.18-preview.1` to reproduce this release.
