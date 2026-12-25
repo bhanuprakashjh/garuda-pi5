@@ -461,7 +461,9 @@ def loop(det, engines):
         note_matched(tracker.tracks, matched_t, capture_t)
         alive = [t for t in tracker.tracks if t.confirmed and t.time_since_update <= MAX_LOST]
         if _reid["model"] is not None:                  # embeddings for the people seen in THIS frame; no decision is made here
-            eligible = (t for t in alive if t.cls == "person" and t.time_since_update == 0 and t.conf >= 0.5)
+            # Low-confidence people also need a crop for comparison. They can
+            # veto a close match, but cannot win a bind or refresh the gallery.
+            eligible = (t for t in alive if t.cls == "person" and t.time_since_update == 0)
             ranked = crop_order(eligible, lid, _reid["owner"])
             seen_people = ranked[:4]
             deferred = {t.track_id for t in ranked[4:]}
@@ -493,7 +495,7 @@ def loop(det, engines):
                     staged_owner.select(lid, capture_t)  # an operator selection starts a fresh identity
                     staged_owner.selection_gen = sel_gen
                 visible = [dict(id=t.track_id, emb=_reid["embeddings"].get(t.track_id), pos=None,
-                                box=tuple(t.bbox), deferred=t.track_id in deferred,
+                                box=tuple(t.bbox), conf=float(t.conf), deferred=t.track_id in deferred,
                                 crop_ok=t.track_id in attempted)
                            for t in alive if t.cls == "person" and t.time_since_update == 0]
                 decision = staged_owner.update(capture_t, visible)

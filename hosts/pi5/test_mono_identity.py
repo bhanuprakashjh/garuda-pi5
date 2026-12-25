@@ -281,3 +281,70 @@ def test_10_percent_missing_vectors_with_one_continuous_box():
             assert not ok[-1]
     assert ok.count(False) == 8
     assert sum(a != b for a, b in zip(ok, ok[1:])) == 6
+
+
+def _box_person(tid, x, emb, conf=0.91):
+    return dict(id=tid, box=(x, 0, 60, 120), emb=emb, crop_ok=True, conf=conf)
+
+
+def test_weak_bystander_can_compete_but_cannot_become_target():
+    for weak, other, expected in [
+        ([0.0, 1.0], [1.0, 0.0], 9),
+        ([1.0, 0.0], [1.0, 0.0], None),
+        ([1.0, 0.0], [0.0, 1.0], None),
+        (None, [1.0, 0.0], None),
+    ]:
+        o = IdentityOwner()
+        o.select(7, 0.0)
+        o.update(0.0, [_box_person(7, 10, [1.0, 0.0])])
+        o.update(0.5, [])
+        for i in range(18):
+            d = o.update(1 + i / 15, [_box_person(9, 10, other), _box_person(8, 160, weak, 0.42)])
+            assert d["target"] != 8
+        assert (d["target"] if d["confirmed"] else None) == expected
+
+
+def test_weak_selected_detection_cannot_learn_or_refresh():
+    o = IdentityOwner()
+    o.select(1, 0.0)
+    assert not o.update(0.0, [_box_person(1, 10, [1.0, 0.0], 0.49)])["confirmed"]
+    assert not o.gallery
+    o.select(1, 1.0)
+    o.update(1.0, [_box_person(1, 10, [1.0, 0.0])])
+    assert not o.update(1.06, [_box_person(1, 10, [1.0, 0.0], 0.49)])["confirmed"]
+    assert o.last_seen == 1.0
+
+
+def test_missed_vector_with_bystander_requires_clear_observed_separation():
+    for tid, x, emb, ok in [
+        (8, 170, [0.0, 1.0], True),
+        (8, 48, [0.0, 1.0], False),
+        (8, 76, [0.0, 1.0], False),
+        (8, 170, None, False),
+        (8, 170, [1.0, 0.0], False),
+        (9, 170, [0.0, 1.0], False),
+    ]:
+        o = IdentityOwner()
+        o.select(1, 0.0)
+        o.update(0.0, [_box_person(1, 10, [1.0, 0.0]), _box_person(8, 170, [0.0, 1.0])])
+        people = [_box_person(1, 10, None), _box_person(tid, x, emb)]
+        assert o.update(0.06, people)["confirmed"] == ok
+        assert o.last_seen == 0.0
+        assert not o.update(0.12, people)["confirmed"]
+
+
+def test_confirmations_with_separated_bystander_match_solo_under_same_missing_crops():
+    missed = set(np.random.default_rng(123).choice(np.arange(1, 300), 30, replace=False))
+    flags = []
+    for crowd in (False, True):
+        o = IdentityOwner()
+        o.select(1, 0.0)
+        ok = []
+        for i in range(300):
+            people = [_box_person(1, 10, None if i in missed else [1.0, 0.0])]
+            if crowd:
+                people.append(_box_person(8, 200, [0.0, 1.0]))
+            ok.append(o.update(i / 15, people)["confirmed"])
+        flags.append(ok)
+    assert flags[0] == flags[1]
+    assert sum(a != b for a, b in zip(flags[1], flags[1][1:])) == 6

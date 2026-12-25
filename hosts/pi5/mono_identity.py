@@ -49,6 +49,23 @@ def continuous_box(a, b):
     return inter >= 0.65 * (w * h + r * s - inter)
 
 
+def separated(a, b):
+    """Require daylight between the two boxes even with a quarter-width margin."""
+    if a is None or b is None:
+        return False
+    x, y, w, h = map(float, a)
+    u, v, r, s = map(float, b)
+    if not np.isfinite([x, y, w, h, u, v, r, s]).all() or min(w, h, r, s) <= 0:
+        return False
+    return max(u - x - w, x - u - r) > 0.25 * max(w, r) or max(v - y - h, y - v - s) > 0.25 * max(h, s)
+
+
+def reliable(person):
+    # Older identity recordings did not always include detector confidence.
+    conf = person.get("conf", 1.0)
+    return isinstance(conf, (float, int, np.floating)) and 0.5 <= conf <= 1.0
+
+
 def crop_order(tracks, selected, owner):
     """Prioritise the selected track and a prospective return, then rotate the rest."""
     recent = getattr(owner, "recent", {})
@@ -142,6 +159,8 @@ class IdentityOwner:
         if len(scored) > 1 and scored[0][0] - scored[1][0] < self.margin:
             return None, "two candidates look alike; select again"
         top_score, top = scored[0]
+        if not reliable(top):
+            return None, "low confidence candidate cannot win"
         if top.get("cached"):
             return None, "waiting for a fresh reading of the best match"
         if top.get("pos") is not None and self.last_pos is not None and self.last_seen is not None:
@@ -165,6 +184,22 @@ class IdentityOwner:
                     person = dict(person, emb=vector, cached=True)
             yield person
 
+    def _clear_of_bystanders(self, me, people):
+        # Never coast through an overlap, new entrant or unreadable competitor.
+        for p in people:
+            if p is me:
+                continue
+            score = self.score(p.get("emb"))
+            if (
+                p["id"] not in self.excluded
+                or p.get("cached")
+                or score is None
+                or score >= self.reject_score
+                or not separated(me.get("box"), p.get("box"))
+            ):
+                return False
+        return True
+
     def update(self, now, people):
         """people: this frame's visible person tracks, each {'id', 'emb' (vector or None),
         'pos' ((x, z) metres or None)}. Returns the decision summary (see summary())."""
@@ -180,12 +215,15 @@ class IdentityOwner:
             if gap is not None and gap > self.gap_s:
                 # Same ID, but it was out of sight: tracker continuity is not identity.
                 self._unconfirm()
+            elif not reliable(me):
+                if not self.gallery:
+                    self._unconfirm()
+                self.candidate, self.state, self.reason = None, "verifying", "low detection confidence"
+                return self.summary(now)
             elif s is None and self.gallery:
-                # Bridge one missing vector for a single continuously observed
-                # box only. No evidence, time, or gallery is refreshed here.
+                # Preserve one isolated missed crop without extending identity memory.
                 if (
-                    len(people) == 1
-                    and self.state == "tracking"
+                    self.state == "tracking"
                     and not self.doubt
                     and prior
                     and prior[0] == self.last_seen
@@ -195,6 +233,7 @@ class IdentityOwner:
                     and me.get("emb") is None
                     and continuous_box(prior[1], me.get("box"))
                     and (self.score(prior[2]) or 0.0) >= self.bind_score
+                    and self._clear_of_bystanders(me, people)
                 ):
                     self.reason = "single missed appearance reading"
                     return self.summary(now)
