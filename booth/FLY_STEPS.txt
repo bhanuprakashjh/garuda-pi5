@@ -43,12 +43,13 @@ B4 [Win] ssh garuda@10.43.0.1     then  [Pi]  bash ~/booth/booth_fly.sh dry
 B5 Browser: click the person -> SELECTED / CONFIRMED.
        Bridge line loses "(camera: ...)" while the person is in view.
 B6 RC -> OFFBOARD (disarmed): "[TRACK]". RC -> Position: "[PRESTREAM]". Ctrl+C.
-B7 [Pi]  bash ~/booth/booth_fly.sh          (LIVE, +/-30 deg, 0.2 rad/s)
-       Ground check props OFF (BENCH_STEPS steps 3-4): step right -> target goes +,
-       left -> target goes -, hide 3 s -> RETURN (target back to 0). Armed props off: motor sound changes.
+B7 [Pi]  bash ~/booth/booth_fly.sh live     (LIVE, unlimited heading, 0.25 rad/s setpoint cap)
+       Ground check props OFF (launcher mode): step right -> target goes +,
+       left -> target goes -, hide 3 s -> hold last heading. Armed props off: motor sound changes.
 B8 Flight (owner OK, tether/net, pilot hand on mode switch + kill switch):
        take off in Position 1-1.5 m, steady -> RC OFFBOARD -> person walks slowly sideways
-       -> drone only yaws (max +/-30 deg), returns to centre when the person leaves.
+       -> yaw only. No angle stop. On target loss it holds the last commanded heading.
+       Check the installed launcher and bridge. Never rely on an automatic unwind.
        Exit: RC -> Position, land. ABORT (Position / kill) on drift, height change,
        oscillation, wrong-way yaw, WAIT_FC.
 B9 After: [Pi] bash ~/booth/booth_fly.sh stop

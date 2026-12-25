@@ -1,5 +1,9 @@
 BOOTH YAW BRIDGE - BENCH VALIDATION (props OFF, airframe tied down)
 =====================================================================
+These tests use the standalone bridge defaults. The booth_fly.sh launcher uses
+unlimited angle and a 0.25 rad/s cap. Its loss response is to hold heading.
+The angle stop and return tests below apply only to the angle-limited setup.
+
 What it does: yaw-only follow. Position locked at the point where OFFBOARD was entered,
 yaw limited to +/-45 deg (default) around that heading, returns to centre when the person is
 lost (2 s) or held beyond the limit (1.5 s). Never arms / changes mode / writes params.
