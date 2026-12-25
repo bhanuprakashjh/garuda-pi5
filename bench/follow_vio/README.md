@@ -1,5 +1,7 @@
 # Indoor follow and VIO experiments
 
+See the [Gazebo flight experiment](gazebo/README.md) for the closed-loop PX4 SITL runs using camera and IMU estimates.
+
 Local research based on RATHI16/garuda-pi5 booth-oak dd504a0. Keep the Bangalore setup separate. There is no new flight output, remote connection or service activation here. The booth launcher still commands yaw only. The person change in the demonstration was intentional.
 
 See [Active search and indoor simulation](SIMULATION.md) for the offline yaw sweep, recovery benchmark, stereo map, route replay and reproduction steps.
