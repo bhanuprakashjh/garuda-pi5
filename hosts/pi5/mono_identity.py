@@ -24,6 +24,15 @@ astra-0062 finding 3):
   * One missing vector on a stable isolated box may preserve an existing lock.
     It cannot refresh the memory or confirm a return. After memory_s without the confirmed person,
     only a new click selects.
+  * recovery="operator" (the default): after a genuine loss nothing resumes by itself. The rules
+    above then only PROPOSE a person; `target` stays on the lost track and `confirmed` stays
+    false until the operator selects someone. The track ID plays no part in this: a lookalike
+    who inherits the original ID is as wrong as one on a new ID. A loss is any of: out of sight
+    for longer than flicker_s, no agreeing reading for verify_s, a look that contradicted
+    the person for several frames, two people too similar to tell apart, or a new track ID.
+    Shorter gaps on the same, still matching track recover without anyone.
+  * recovery="auto" resumes on the evidence alone. For simulation and benchmarks: a lookalike
+    who returns alone is accepted.
 Thresholds are provisional until measured on recordings with other people in view.
 """
 import numpy as np
@@ -79,10 +88,20 @@ def crop_order(tracks, selected, owner):
     return sorted(tracks, key=priority)
 
 
+RECOVERY = ("operator", "auto")
+# Out of sight for longer than this is a loss. On the one real recording so far no surviving track
+# vanished for more than one frame, and every real loss lasted 1.5 s or more.
+FLICKER_S = 0.3
+
+
 class IdentityOwner:
     def __init__(self, bind_score=0.80, margin=0.10, confirm_frames=4, confirm_s=0.3, memory_s=30.0,
                  gallery_cap=16, gallery_add_below=0.80, learn_min=0.65, reject_score=0.55, gap_s=0.2,
-                 verify_s=1.5, max_speed_mps=3.0, slack_m=1.0, announce_s=3.0):
+                 verify_s=1.5, max_speed_mps=3.0, slack_m=1.0, announce_s=3.0, recovery="operator",
+                 flicker_s=FLICKER_S):
+        if recovery not in RECOVERY:
+            raise ValueError("recovery must be operator or auto")
+        self.recovery, self.flicker_s = recovery, flicker_s
         self.bind_score, self.margin = bind_score, margin
         self.confirm_frames, self.confirm_s, self.memory_s = confirm_frames, confirm_s, memory_s
         self.gallery_cap, self.gallery_add_below, self.learn_min = gallery_cap, gallery_add_below, learn_min
@@ -102,6 +121,12 @@ class IdentityOwner:
         self.verify_elapsed, self.verify_last = 0.0, None
         self.doubt = 0                 # consecutive contradictory embeddings while confirmed
         self.rebound = None            # (old id, new id, time, score) of the latest bind
+        self.last_visible = None       # last frame with the target track in it, trusted or not
+        self.last_match = None         # last reading that agreed with the person, confirmed or not
+        self.lost = None               # why only the operator can resume, or None
+        self.proposal = None           # (track id, time of the last frame that supported it)
+        self.similar = []              # tracks too alike to choose between in this frame
+        self.winner = None             # the one clear match in this frame
         self.state, self.reason, self.binds = "idle", "", 0
 
     def select(self, tid, now):
@@ -109,6 +134,7 @@ class IdentityOwner:
         is the one piece of evidence taken on trust, for the frame it is made on."""
         self.release()
         self.tid, self.state, self.confirmed = tid, "tracking", True
+        self.last_visible = self.last_match = now
 
     def score(self, emb):
         e = unit(emb)
@@ -157,6 +183,7 @@ class IdentityOwner:
         if scored[0][0] < self.bind_score:
             return None, "nobody resembles the selected person"
         if len(scored) > 1 and scored[0][0] - scored[1][0] < self.margin:
+            self.similar = [p["id"] for s, p in scored if scored[0][0] - s < self.margin]
             return None, "two candidates look alike; select again"
         top_score, top = scored[0]
         if not reliable(top):
@@ -167,6 +194,7 @@ class IdentityOwner:
             reach = self.max_speed_mps * max(0.0, now - self.last_seen) + self.slack_m
             if float(np.hypot(top["pos"][0] - self.last_pos[0], top["pos"][1] - self.last_pos[1])) > reach:
                 return None, "best candidate is too far from where the person was"
+        self.winner = top["id"]
         return (top_score, top), ""
 
     def _comparison(self, now, people):
@@ -200,11 +228,49 @@ class IdentityOwner:
                 return False
         return True
 
+    def _lose(self, why):
+        """From here only select() resumes. Automatic recovery never takes this path."""
+        if self.recovery == "operator" and self.lost is None:
+            self.lost, self.confirmed = why, False
+
+    def _note_loss(self, now, people):
+        if self.last_visible is not None and now - self.last_visible > self.flicker_s:
+            self._lose("out of sight")
+        elif self.last_match is not None and now - self.last_match > self.verify_s:
+            self._lose("no agreeing reading")
+        if any(p["id"] == self.tid for p in people):
+            self.last_visible = now
+
+    def _settle_proposal(self, now, people):
+        """A proposal is about the person in this frame. It outlives a frame that says nothing
+        about them (weak box, no crop) for gap_s; anything else that is not support ends it."""
+        if self.proposal is None:
+            return
+        tid, since = self.proposal
+        person = next((p for p in people if p["id"] == tid), None)
+        silent = person is not None and (not reliable(person) or unit(person.get("emb")) is None)
+        if self.winner == tid:
+            since = now
+        elif self.winner is not None or not silent or now - since > self.gap_s or self.state not in ("searching", "verifying"):
+            self.proposal = None
+            return
+        self.proposal = (tid, since)
+        self.state, self.reason = "proposed", "looks like the selected person; the operator must confirm"
+
     def update(self, now, people):
         """people: this frame's visible person tracks, each {'id', 'emb' (vector or None),
         'pos' ((x, z) metres or None)}. Returns the decision summary (see summary())."""
-        if self.tid is None:
-            return self.summary(now)
+        self.similar, self.winner = [], None
+        if self.tid is not None:
+            people = list(people)
+            self._note_loss(now, people)
+            self._decide(now, people)
+            if self.similar:
+                self._lose("similar people")
+            self._settle_proposal(now, people)
+        return self.summary(now)
+
+    def _decide(self, now, people):
         prior = self.recent.get(self.tid)
         people = list(self._comparison(now, people))
         me = next((p for p in people if p["id"] == self.tid), None) if self.tid not in self.rejected else None
@@ -219,7 +285,7 @@ class IdentityOwner:
                 if not self.gallery:
                     self._unconfirm()
                 self.candidate, self.state, self.reason = None, "verifying", "low detection confidence"
-                return self.summary(now)
+                return
             elif s is None and self.gallery:
                 # Preserve one isolated missed crop without extending identity memory.
                 if (
@@ -236,9 +302,9 @@ class IdentityOwner:
                     and self._clear_of_bystanders(me, people)
                 ):
                     self.reason = "single missed appearance reading"
-                    return self.summary(now)
+                    return
                 self.candidate, self.state, self.reason = None, "verifying", "selected appearance unavailable"
-                return self.summary(now)
+                return
             elif not self.gallery and unit(me.get("emb")) is None:
                 # Never initialise the reference from a later, possibly different person.
                 self._unconfirm()
@@ -246,11 +312,12 @@ class IdentityOwner:
                 self.doubt += 1
                 if self.doubt >= self.confirm_frames:      # contradictory for several frames in a row
                     self._unconfirm()
+                    self._lose("no longer looks like the person")
             else:
                 if s is not None:
                     self.doubt = 0
             if self.confirmed:
-                self.last_seen = now
+                self.last_seen = self.last_match = now
                 if me.get("pos") is not None:
                     self.last_pos = me["pos"]
                 # Only a frame whose own appearance agrees with the gallery is evidence about who
@@ -260,14 +327,14 @@ class IdentityOwner:
                     self.excluded.update(p["id"] for p in people if p["id"] != self.tid)
                     self._learn(me.get("emb"))
                 self.candidate, self.state, self.reason = None, "tracking", ""
-                return self.summary(now)
+                return
 
         if self.last_seen is not None and now - self.last_seen > self.memory_s:
             self.candidate, self.state, self.reason = None, "expired", "not seen for too long; select again"
-            return self.summary(now)
+            return
         if not self.gallery:
             self.candidate, self.state, self.reason = None, "no_reference", "no appearance reference yet; select again"
-            return self.summary(now)
+            return
 
         # A margin compares every eligible candidate, including during same-ID
         # verification. Missing crops pause verification without blacklisting anyone.
@@ -275,7 +342,7 @@ class IdentityOwner:
         if len(eligible) > 1 and any(self.score(p.get("emb")) is None for p in eligible):
             self.candidate = self.verify_last = None
             self.state, self.reason = "ambiguous", "incomplete appearance comparison"
-            return self.summary(now)
+            return
 
         if me is not None:
             # The target's own track is visible but not confirmed: verify it like any candidate.
@@ -283,7 +350,11 @@ class IdentityOwner:
             self.verify_last = now
             best, why = self._best(people, now)
             if best is not None and best[1]["id"] == self.tid:
-                if self._confirm_step(self.tid, best[0], now):
+                self.last_match = now
+                won = self._confirm_step(self.tid, best[0], now)
+                if won and self.lost:
+                    self.proposal = (self.tid, now)
+                elif won:
                     self.confirmed, self.candidate, self.doubt = True, None, 0
                     self.verify_elapsed, self.verify_last = 0.0, None
                     self.last_seen = now
@@ -293,7 +364,7 @@ class IdentityOwner:
                     self.state, self.reason = "tracking", ""
                 else:
                     self.state, self.reason = "verifying", "checking that this is still the selected person"
-                return self.summary(now)
+                return
             # Not the clear best this frame: the run of agreeing frames is broken either way.
             self.candidate = None if (self.candidate or {}).get("id") == self.tid else self.candidate
             # _best can decline because of a tie, a gate, or a sub-threshold
@@ -304,15 +375,17 @@ class IdentityOwner:
                 self.candidate = None
                 self.state = "ambiguous" if why.startswith("two candidates") else "verifying"
                 self.reason = why
-                return self.summary(now)
+                return
             # Only a clear contradiction or a different, eligible winner counts.
             self.verify_elapsed += step
+            if self.verify_elapsed > self.gap_s:
+                self._lose("no longer looks like the person")
             if self.verify_elapsed > self.verify_s:
                 self.rejected.add(self.tid)
                 self.state, self.reason = "searching", "the track no longer looks like the selected person"
             else:
                 self.state, self.reason = "verifying", "checking that this is still the selected person"
-                return self.summary(now)
+                return
 
         else:
             self.verify_last = None                        # not seen this frame: the verification clock pauses
@@ -325,9 +398,13 @@ class IdentityOwner:
             self.candidate = None
             self.state = "ambiguous" if why.startswith("two candidates") else "searching"
             self.reason = why
-            return self.summary(now)
+            return
         top_score, top = best
-        if self._confirm_step(top["id"], top_score, now):
+        won = self._confirm_step(top["id"], top_score, now)
+        if won and self.recovery == "operator":
+            self._lose("a new track")
+            self.proposal = (top["id"], now)
+        elif won:
             self.rebound = (self.tid, top["id"], now, self.candidate["score"])
             self.tid, self.last_seen, self.candidate = top["id"], now, None
             self.confirmed, self.doubt = True, 0
@@ -339,11 +416,41 @@ class IdentityOwner:
             self.state, self.reason = "tracking", ""
         else:
             self.state, self.reason = "confirming", "confirming a returning person"
-        return self.summary(now)
 
     def summary(self, now):
+        ask = self.lost is not None or self.state == "expired" or (self.state == "no_reference" and not self.confirmed)
         r = self.rebound if self.rebound is not None and now - self.rebound[2] <= self.announce_s else None
         return {"target": self.tid, "confirmed": bool(self.confirmed and self.tid is not None and self.state == "tracking" and self.doubt == 0), "state": self.state,
                 "reason": self.reason, "gallery": len(self.gallery), "binds": self.binds,
                 "candidate": self.candidate["id"] if self.candidate else None,
-                "rebound_from": r[0] if r else None, "rebound_score": round(r[3], 3) if r else None}
+                "rebound_from": r[0] if r else None, "rebound_score": round(r[3], 3) if r else None,
+                "recovery": self.recovery, "basis": "appearance", "needs_operator": bool(ask and self.tid is not None),
+                "proposal": self.proposal[0] if self.proposal else None, "similar": list(self.similar)}
+
+
+class TrackOwner:
+    """The same loss rule when no appearance model runs. An unbroken track, or one back within
+    flicker_s, is followed; after that the operator selects again, on the same ID too. It cannot
+    tell people apart, so it never proposes anyone and never claims to know who is on the track."""
+
+    def __init__(self, flicker_s=FLICKER_S):
+        self.flicker_s = flicker_s
+        self.select(None, 0.0)
+
+    def select(self, tid, now):
+        self.tid, self.last_visible, self.visible, self.lost = tid, now, tid is not None, False
+
+    def update(self, now, people):
+        if self.tid is not None:
+            self.lost = self.lost or now - self.last_visible > self.flicker_s
+            self.visible = any(p["id"] == self.tid for p in people)
+            if self.visible:
+                self.last_visible = now
+        return self.summary(now)
+
+    def summary(self, now):
+        ok = self.tid is not None and self.visible and not self.lost
+        reason = "" if ok or self.tid is None else "the operator must select again" if self.lost else "not visible"
+        return {"target": self.tid, "confirmed": ok, "state": "tracking" if ok else "idle" if self.tid is None else "searching",
+                "reason": reason, "gallery": 0, "binds": 0, "candidate": None, "rebound_from": None, "rebound_score": None,
+                "recovery": "operator", "basis": "track", "needs_operator": self.lost, "proposal": None, "similar": []}

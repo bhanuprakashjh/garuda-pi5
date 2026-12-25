@@ -33,6 +33,13 @@ def mount_setting(value):
     return "fixed", False
 
 
+def recovery_setting(value, mount):
+    """Who may resume following after the selected person was lost. "auto" lets the camera resume
+    on appearance alone and is for simulation with a fixed camera: a camera on a vehicle always
+    waits for the operator, whatever the setting says."""
+    return "auto" if value == "auto" and mount == "fixed" else "operator"
+
+
 def onboard_obs(tracks_full, lock_id, coasting, frame_w, frame_h, age_ms, identity, caps, stereo, pinned=False):
     """Detector rows -> the observation `onboard_command.command` takes. The distance source is
     fixed by the camera, never by what happens to be available in a frame: the OAK uses its

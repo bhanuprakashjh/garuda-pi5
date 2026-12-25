@@ -1,17 +1,21 @@
 #!/usr/bin/env python3
 """Randomised synthetic return scenes for the Pi identity owner. No model, camera or real people.
 
-Usage: python3 -B bench/reid_scenes.py [--scenes 300] [--code DIR]
+Usage: python3 -B bench/reid_scenes.py [--scenes 300] [--code DIR] [--recovery operator|auto]
 DIR holds the mono_identity.py to test (default hosts/pi5), so revisions can be compared.
 
 Each scene: the selected person (track 7) is visible for 2 s, everyone is out of sight for
-0.3-2 s, then people return for 10 s with random confidence dips, missing crops and view noise.
-"wrong" counts scenes with even one confirmed frame on another person. "rejected" counts scenes
-that end with the selected person's own track blacklisted. Vectors are synthetic: the counts
-compare revisions and say nothing about accuracy on real people.
+0.3-2 s ("brief" scenes: up to 0.4 s), then people return for 10 s with random confidence dips,
+missing crops and view noise. Nobody plays the operator, so these count scenes in which the
+software did something BY ITSELF:
+  right, wrong      at least one confirmed frame on the selected person / on someone else
+  offers R, offers W  the selected person / someone else was proposed to the operator
+  rejected          the selected person's own track ended up blacklisted
+Vectors are synthetic: the counts compare revisions and modes, not accuracy on real people.
 """
 import argparse
 import sys
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -31,6 +35,10 @@ SCENES = {
     "selected same ID + lookalike": (7, 9, (0.85, 0.99)),
     "selected new ID + lookalike": (9, 10, (0.85, 0.99)),
     "lookalike alone, new ID": (None, 9, (0.85, 0.99)),
+    "lookalike alone, same ID": (None, 7, (0.85, 0.99)),
+    "brief: selected, same ID": (7, None, None),
+    "brief: stranger, same ID": (None, 7, (0.0, 0.5)),
+    "brief: lookalike, same ID": (None, 7, (0.85, 0.99)),
 }
 
 
@@ -50,7 +58,7 @@ def step(owner, crop_order, now, seen):
              deferred=t.track_id not in cropped, crop_ok=t.track_id in cropped) for t in tracks])
 
 
-def scene(IdentityOwner, crop_order, spec, seed):
+def scene(new_owner, crop_order, spec, seed, brief=False):
     selected, other, similarity = spec
     rng = np.random.default_rng(seed)
     me = unit_orthogonal(np.eye(SIZE)[0], rng)
@@ -65,16 +73,16 @@ def scene(IdentityOwner, crop_order, spec, seed):
         conf = 0.42 if rng.random() < dip else 0.9
         return tid, conf, None if rng.random() < missing else v / np.linalg.norm(v), (x + rng.normal() * 2, 100, 80, 300)
 
-    owner = IdentityOwner()
+    owner = new_owner()
     owner.select(7, 0.0)
     n = 0
     for _ in range(int(2 * fps)):
         step(owner, crop_order, n / fps, [observe(7, me, 100)])
         n += 1
-    for _ in range(int(rng.uniform(0.3, 2) * fps)):
+    for _ in range(int((rng.uniform(0.05, 0.4) if brief else rng.uniform(0.3, 2)) * fps)):
         step(owner, crop_order, n / fps, [])
         n += 1
-    right = wrong = False
+    right = wrong = offer_right = offer_wrong = False
     for _ in range(int(10 * fps)):
         seen = []
         if selected is not None:
@@ -86,21 +94,27 @@ def scene(IdentityOwner, crop_order, spec, seed):
         if d["confirmed"]:
             right |= d["target"] == selected
             wrong |= d["target"] != selected
-    return right, wrong, selected in owner.rejected
+        if d.get("proposal") is not None:
+            offer_right |= d["proposal"] == selected
+            offer_wrong |= d["proposal"] != selected
+    return right, wrong, offer_right, offer_wrong, selected in owner.rejected
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--scenes", type=int, default=300)
     p.add_argument("--code", type=Path, default=Path(__file__).resolve().parents[1] / "hosts/pi5")
+    p.add_argument("--recovery", choices=("operator", "auto"), help="default: whatever the code under test defaults to")
     a = p.parse_args()
     sys.path.insert(0, str(a.code.resolve()))
     from mono_identity import IdentityOwner, crop_order
 
-    print(f"{'people returning':36s}{'right':>7s}{'wrong':>7s}{'rejected':>10s}   of {a.scenes}")
+    new_owner = partial(IdentityOwner, recovery=a.recovery) if a.recovery else IdentityOwner
+    columns = ("right", "wrong", "offers R", "offers W", "rejected")
+    print(f"{'people returning':36s}" + "".join(f"{c:>10s}" for c in columns) + f"   of {a.scenes}")
     for name, spec in SCENES.items():
-        right, wrong, rejected = np.sum([scene(IdentityOwner, crop_order, spec, k) for k in range(a.scenes)], axis=0)
-        print(f"{name:36s}{right:7d}{wrong:7d}{rejected:10d}")
+        counts = np.sum([scene(new_owner, crop_order, spec, k, name.startswith("brief")) for k in range(a.scenes)], axis=0)
+        print(f"{name:36s}" + "".join(f"{c:10d}" for c in counts))
 
 
 if __name__ == "__main__":

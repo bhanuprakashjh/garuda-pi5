@@ -31,7 +31,7 @@ def person(tid, vector, confidence=0.9, x=100):
 
 
 def flicker(crowd, seed):
-    o = IdentityOwner()
+    o = IdentityOwner(recovery="auto")
     o.select(1, 0.0)
     missed = set(np.random.default_rng(seed).choice(np.arange(1, 300), 30, replace=False))
     ok = []
@@ -44,7 +44,7 @@ def flicker(crowd, seed):
 
 
 def recovery(conf, similar=False):
-    o = IdentityOwner()
+    o = IdentityOwner(recovery="auto")
     o.select(1, 0.0)
     o.update(0.0, sensed(o, [person(1, [1.0, 0.0])]))
     o.update(0.5, [])
@@ -58,7 +58,7 @@ def recovery(conf, similar=False):
 
 def replay(path):
     rows = [json.loads(line) for line in path.read_text().splitlines()]
-    o = IdentityOwner()
+    o = IdentityOwner(recovery="auto")
     o.select(rows[0]["lock"], 0.0)
     counts = []
     flags = []

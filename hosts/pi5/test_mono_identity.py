@@ -1,6 +1,13 @@
 """Identity owner: one selected person across track-ID changes, failing closed."""
 import numpy as np
-from mono_identity import IdentityOwner
+import mono_identity
+
+
+def IdentityOwner():
+    """These tests cover the evidence rules, in the mode where the evidence alone decides.
+    What the default mode adds is in test_operator_confirmation.py."""
+    return mono_identity.IdentityOwner(recovery="auto")
+
 
 rng=np.random.default_rng(3)
 def person(seed):
@@ -58,7 +65,8 @@ def test_position_gate_rejects_a_look_alike_too_far_away_and_unknown_position_do
 
 def test_a_new_selection_starts_from_nothing_and_release_clears():
     o=locked();o.select(11,5.);assert o.gallery==[] and o.excluded==set() and o.tid==11
-    o.release();assert o.update(6.,[p(11,ME())])=={'target':None,'confirmed':False,'state':'idle','reason':'','gallery':0,'binds':0,'candidate':None,'rebound_from':None,'rebound_score':None}
+    o.release();assert o.update(6.,[p(11,ME())])=={'target':None,'confirmed':False,'state':'idle','reason':'','gallery':0,'binds':0,'candidate':None,'rebound_from':None,'rebound_score':None,
+        'recovery':'auto','basis':'appearance','needs_operator':False,'proposal':None,'similar':[]}
 
 def test_candidate_must_win_consecutively():
     o=locked();t=40/15

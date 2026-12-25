@@ -2,6 +2,7 @@
 """Replay an identity recording (hosts/pi5/mono_record.py) through the identity owner.
 
 Offline check of the re-identification rules on recorded numbers; not an accuracy claim.
+Runs the automatic mode, where the evidence alone decides; the default mode would wait for a click.
 Reports every bind, how long the selected person was visible but unbound, and how the
 decision states were distributed."""
 import argparse,collections,json,sys
@@ -10,7 +11,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'hosts/pi5'))
 from mono_identity import IdentityOwner
 
 def replay(rows,select=None,**params):
-    owner=IdentityOwner(**params);t0=rows[0]['t'];binds=[];states=collections.Counter();unbound=0.;last=None
+    owner=IdentityOwner(**{'recovery':'auto',**params});t0=rows[0]['t'];binds=[];states=collections.Counter();unbound=0.;last=None
     first=select if select is not None else rows[0]['lock']
     owner.select(first,0.)
     for r in rows:

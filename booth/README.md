@@ -23,6 +23,11 @@ The 300 ms position age and clock skew bounds are provisional. Measure the actua
     (or `GARUDA_SIM=1 --simulator` for loopback SITL). `--dry-run` sends nothing.
   - Keeps one local `/api/events` viewer open, because `garuda_mono.py` only detects while a viewer is connected.
   - CSV log per run in `~/booth_yaw_logs` (state, heading vs target, setpoint vs actual position, Pi command, reason, position age and position boot timestamp).
+- After a loss the camera waits for the operator (`hosts/pi5/mono_identity.py`): with or without re-ID, a person who was out of view
+  for more than 0.3 s, or who came back under a new track number, gets no yaw command until someone clicks them on the page. The page
+  highlights the likely person, or everyone who looks alike, and never selects by itself. `GARUDA_MONO_RECOVERY=auto` restores automatic
+  recovery for simulation with a fixed camera; it is ignored with `GARUDA_MONO_MOUNT=vehicle`. Not covered: a swap with no gap, when
+  someone crosses in front and takes over the track. Watch the box when people cross.
 - `test_booth_yaw.py`: offline tests (`python3 -m pytest -q test_booth_yaw.py`).
 - `booth_setup_once.sh`: one-time Pi setup (systemd camera service with `garuda-mono.env`, hotspot + Ethernet at boot,
   bridge copy, stream patch).

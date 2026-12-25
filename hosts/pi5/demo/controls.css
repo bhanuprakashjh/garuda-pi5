@@ -59,3 +59,5 @@ header{height:58px;padding:7px 2vw;border-bottom-width:3px}
 .operator[open]{position:static;box-shadow:none}.operator .journey{margin:10px 0 18px}
 @media(max-width:1000px){.stage{grid-template-columns:1fr}.bottom{grid-template-columns:180px minmax(0,1fr)}.mapwrap{min-height:260px}}
 @media(max-width:600px){main{padding:12px 12px 0}.setupChoices{gap:10px}.setupChoices label{flex:1 1 130px}.bottom{grid-template-columns:1fr}.intro h1{font-size:22px}#rangeBig strong{font-size:24px}.brand img{width:105px}.powered strong{font-size:16px}}
+/* After a loss: who a click would confirm, and who looks too similar to choose between. */
+#targets button.proposed,#targets button.similar,#targets button.unsure{border-color:#ffbf69;color:#ffbf69}#targets button.proposed{font-weight:700;box-shadow:0 0 0 2px #ffbf6966}#targets button.similar,#targets button.unsure{border-style:dashed}

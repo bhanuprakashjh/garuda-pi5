@@ -239,3 +239,11 @@ def test_send_request_reaches_the_published_state_only_when_given():
     assert build_snapshot(STATE, {**EXTRAS, "transmit": block})["transmit"] == block
     assert "transmit" not in build_snapshot(STATE, EXTRAS)
     assert "transmit" not in build_snapshot(STATE, {**EXTRAS, "transmit": "fc"})
+
+
+def test_automatic_recovery_needs_the_exact_setting_and_a_fixed_camera():
+    from mono_state import recovery_setting
+    assert recovery_setting("auto", "fixed") == "auto"
+    for value, mount in [(None, "fixed"), ("", "fixed"), ("AUTO", "fixed"), ("1", "fixed"), ("operator", "fixed"),
+                         ("auto", "vehicle"), ("auto", None), ("auto", "drone")]:
+        assert recovery_setting(value, mount) == "operator"

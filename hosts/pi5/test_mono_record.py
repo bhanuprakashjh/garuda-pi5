@@ -35,3 +35,10 @@ def test_selection_and_automatic_bind_are_distinguishable():
     assert rebound["identity"]["rebound_from"] == 7 and rebound["identity"]["binds"] == 1
     assert switch["selection_gen"] > rebound["selection_gen"]
     assert switch["identity"]["binds"] == 0 and switch["identity"]["rebound_from"] is None
+
+
+def test_proposals_and_the_operators_answer_can_be_scored_from_a_recording():
+    asked = dict(state="proposed",confirmed=False,target=7,needs_operator=True,proposal=9,similar=[],recovery="operator",basis="appearance")
+    r = frame_record(1,1.,7,True,[],None,None,None,selection_gen=2,identity=asked)["identity"]
+    assert {k:r[k] for k in ("needs_operator","proposal","similar","recovery","basis")} == {
+        k:asked[k] for k in ("needs_operator","proposal","similar","recovery","basis")}

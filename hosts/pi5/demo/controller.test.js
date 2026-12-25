@@ -24,7 +24,7 @@ test('degenerate and crossed calibrations are rejected',()=>{assert.throws(()=>h
 
 const appearance=(i=0)=>{const a=Array(128).fill(0);a[i]=Math.SQRT1_2;a[64+i]=Math.SQRT1_2;return a;};
 function remembered(){const f=airborne(),s=snapshot();s.tracks[0].appearance=appearance();f.receive(s,0);f.select(7,0);return f;}
-function returning(seq=2){const s=snapshot(seq);s.tracks[0].id=9;s.tracks[0].appearance=appearance();return s;}
+function returning(seq=2){const s=snapshot(seq);s.tracks[0].id=9;s.tracks[0].appearance=appearance();s.stats={...s.stats,recovery:'auto'};return s;}
 test('returning appearance reacquires a new ID after multi-frame dwell',()=>{const f=remembered();for(let i=0;i<20;i++){f.receive(returning(i+2),1000+i*100);f.step(.05,1000+i*100,project);}assert.equal(f.id,9);assert.equal(f.mode,'FOLLOW');assert.match(f.reason,/reacquired/);});
 test('a different outfit cannot take the lock',()=>{const f=remembered();for(let i=0;i<20;i++){const s=returning(i+2);s.tracks[0].appearance=appearance(12);f.receive(s,1000+i*100);f.step(.05,1000+i*100,project);}assert.equal(f.id,7);assert.equal(f.mode,'HOLD');});
 test('two similar-looking people keep the vehicle holding',()=>{const f=remembered();for(let i=0;i<20;i++){const s=returning(i+2);s.tracks.push({...s.tracks[0],id:10});f.receive(s,1000+i*100);f.step(.05,1000+i*100,project);}assert.equal(f.id,7);assert.match(f.reason,/Similar-looking/);});

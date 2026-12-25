@@ -68,7 +68,7 @@ function updateUI(o,now){
   const age=S&&Number.isFinite(S.age_ms)?Math.max(0,Math.round(S.age_ms+now-F.received)):null;
   const fresh=age!==null&&age<700&&now-F.progress<800&&now-F.received<800;
   $('connection').textContent=fresh?'PERCEPTION LIVE':'WAITING FOR FRESH VIDEO';$('liveDot').className=fresh?'live':'';
-  caps=Garuda.capabilities(S);O=V?null:Garuda.onboardView(S,fresh,age);const M=O?O.mode:V?V.mode:F.mode;
+  caps=Garuda.capabilities(S);const hints=Garuda.returnHints(S,F),idn=fresh?Garuda.identityStatus(S,F.id,hints):null;O=V?null:Garuda.onboardView(S,fresh,age,hints);const M=O?O.mode:V?V.mode:F.mode;
   $('source').textContent=Garuda.cameraLabel(S?.frame.source,caps.distance==='stereo');
   $('videoStatus').hidden=fresh&&!videoError;$('videoStatus').textContent=videoError?'Video connection interrupted':(age===null?'Connecting to the camera…':'Observations stale — simulation holds');
   $('welcome').hidden=F.id!==null||calPoints!==null;
@@ -83,10 +83,10 @@ function updateUI(o,now){
   {const m=Garuda.mountOf(S),sel=$('mountSelect');if(document.activeElement!==sel)sel.value=m.mount;sel.disabled=m.locked||!!V;$('mountStatus').textContent=m.locked?'Set by the camera computer\'s configuration.':V?'Unlink the PX4 lab before changing the mount.':'';
    $('carryRecord').hidden=!O;$('carryRecord').disabled=m.recording;$('carryRecord').textContent=m.recording?'Recording… (numbers only)':'Record 2 min (numbers only)';}
   $('presentationNote').textContent=O?'Camera on the vehicle: the panel shows the turn and speed the camera computer would ask for. It is sent only where you choose under the panel, and only while a sender there is running; the fixed-camera PX4 lab link is not available in this mode.':V?'Linked to the PX4 lab: the buttons command the simulated PX4 vehicle. Hold replaces Pause. The signal-loss test is not available while linked.':'Signal-loss testing only interrupts this browser\'s simulation. Camera and inference continue. Each display has its own selected target and simulation.';
-  $('targetLabel').textContent=F.id===null?'Choose your target':'Selected '+(F.nameOf(F.id)||'person')+' #'+F.id+(targetSync.status(S,F.id,now)==='displaced'?' · camera is on another target — click your box to retake':'');
+  $('targetLabel').textContent=F.id===null?'Choose your target':'Selected '+(F.nameOf(F.id)||'person')+' #'+F.id+({displaced:' · camera is on another target — click your box to retake',cancelled:' · they left view before the camera accepted — click them again'}[targetSync.status(S,F.id,now)]||'');
   const people=(S?.tracks||[]).filter(t=>t.label==='person'&&!t.coasting);
-  const key=people.map(t=>t.id+(F.nameOf(t.id)||'')).join(',')+':'+F.id;
-  if(key!==lastPeople){lastPeople=key;$('targets').replaceChildren();people.forEach(t=>{const b=document.createElement('button');b.textContent='#'+t.id+(F.nameOf(t.id)?' '+F.nameOf(t.id):'');b.className=t.id===F.id?'selected':'';b.onclick=()=>select(t.id);$('targets').append(b);});}
+  const mark=t=>Garuda.trackMark(t.id,F.id,hints,idn).role,key=people.map(t=>t.id+(F.nameOf(t.id)||'')+mark(t)).join(',')+':'+F.id;
+  if(key!==lastPeople){lastPeople=key;$('targets').replaceChildren();people.forEach(t=>{const b=document.createElement('button');b.textContent='#'+t.id+(F.nameOf(t.id)?' '+F.nameOf(t.id):'');b.className=mark(t);if(mark(t)==='proposed')b.textContent+=' · confirm';b.onclick=()=>select(t.id);$('targets').append(b);});}
   $('fps').textContent=fresh&&Number.isFinite(S?.stats.fps)?S.stats.fps.toFixed(1):'—';$('people').textContent=fresh?people.length:'—';$('age').textContent=age!==null?(age>9999?'>9.9 s':age+' ms'):'—';
   const temp=S?.stats.temp_c;$('temp').textContent=Number.isFinite(temp)?temp.toFixed(0)+'°C':'—';$('temp').style.color=temp>=80?'#ffbf69':'';
   $('thermal').textContent=temp>=80?'High temperature — fit active cooling':'';
@@ -99,10 +99,10 @@ function updateUI(o,now){
   $('cloudButton').hidden=!views.cloud;
   {const r=Garuda.rangeReadout(S,F.id,fresh,caps),box=$('rangeBig');box.hidden=r===null;
    if(r){$('rangeValue').textContent=r.value;$('rangeSource').textContent=r.source;$('rangeBadge').textContent=r.badge;box.dataset.ok=String(r.ok);box.title=stereoText||'';}
-   const idn=fresh?Garuda.identityStatus(S,F.id):null,chip=$('identityChip');chip.hidden=idn===null;if(idn){chip.textContent=idn.text;chip.dataset.level=idn.level;}}
+   const chip=$('identityChip');chip.hidden=idn===null;if(idn){chip.textContent=idn.text;chip.dataset.level=idn.level;}}
   if(M==='HOLD'||M==='BRAKE')hadHold=true;
   const j=F.id===null?1:(M==='BRAKE'||M==='HOLD'?3:(hadHold?4:2));for(let i=1;i<=4;i++)$('j'+i).className=i===j?'active':'';
-  const stories={IDLE:['Movement earns trust.','Choose yourself in the live view. Walk sideways, hide briefly, then return. The simulated vehicle responds to fresh tracking observations.'],ACQUIRE:['A moment to be sure.','Waiting for a stable sequence of confident observations before movement resumes.'],FOLLOW:[hadHold?'Back in view. Back in motion.':'You lead. Intelligence follows.','The selected track drives this simulated vehicle. Camera perception runs on the Pi with Hailo-10H acceleration.'],BRAKE:['Lost vision. Deliberate stop.','Movement is braking to zero. The simulation does not continue toward the old target destination.'],HOLD:['Trust includes knowing when to stop.',F.reason+(F.requiresSelection||Garuda.identityStatus(S,F.id)?.level==='bad'?'':'. '+(F.paused?'Resume when ready.':F.faceEnabled?'Return requires a clear enrolled-face match; uncertain matches keep the vehicle holding.':S?.stats?.identity?'The camera is looking for the same person by learned appearance; an uncertain match keeps the vehicle holding.':'Waiting for a clear clothing match; similar-looking candidates keep the vehicle holding.')) ]};
+  const stories={IDLE:['Movement earns trust.','Choose yourself in the live view. Walk sideways, hide briefly, then return. The simulated vehicle responds to fresh tracking observations.'],ACQUIRE:['A moment to be sure.','Waiting for a stable sequence of confident observations before movement resumes.'],FOLLOW:[hadHold?'Back in view. Back in motion.':'You lead. Intelligence follows.','The selected track drives this simulated vehicle. Camera perception runs on the Pi with Hailo-10H acceleration.'],BRAKE:['Lost vision. Deliberate stop.','Movement is braking to zero. The simulation does not continue toward the old target destination.'],HOLD:['Trust includes knowing when to stop.',F.reason+(F.requiresSelection||idn?.operator||idn?.level==='bad'?'':'. '+(F.paused?'Resume when ready.':F.faceEnabled?'Return requires a clear enrolled-face match; uncertain matches keep the vehicle holding.':S?.stats?.identity?'The camera is looking for the same person by learned appearance; an uncertain match keeps the vehicle holding.':'Waiting for a clear clothing match; similar-looking candidates keep the vehicle holding.')) ]};
   stories.GROUND=['Ready on the ground.','Take off in the page simulation when ready. Choose a person to use Follow.'];
   stories.TAKEOFF=['Taking off.','The simulated vehicle climbs vertically before following the selected target.'];
   stories.LAND=['Coming down.','The simulated vehicle brakes, then descends at its current position. Take off is required to fly again.'];
@@ -123,8 +123,9 @@ function updateUI(o,now){
 }
 function drawOverlay(){const {g,w,h}=canvas('overlay');if(!S)return;const a=fitImage();
   const poly=calPoints||cal?.points;if(poly?.length){g.strokeStyle='#6de3e1';g.fillStyle='#6de3e115';g.lineWidth=2;g.beginPath();poly.forEach((p,i)=>{const x=a.ox+p.x*a.fw*a.k,y=a.oy+p.y*a.fh*a.k;i?g.lineTo(x,y):g.moveTo(x,y);});if(cal)g.closePath();g.stroke();g.fill();poly.forEach((p,i)=>{g.fillStyle='#6de3e1';g.fillText(String(i+1),a.ox+p.x*a.fw*a.k+5,a.oy+p.y*a.fh*a.k-5);});}
-  S.tracks.filter(t=>t.label==='person').forEach(t=>{const x=a.ox+t.x*a.k,y=a.oy+t.y*a.k,ww=t.w*a.k,hh=t.h*a.k,selected=t.id===F.id;
-    g.strokeStyle=selected?(t.coasting?'#ffbf69':'#6de3e1'):'#ffffff70';g.lineWidth=selected?3:1;g.setLineDash(t.coasting?[6,5]:[]);g.strokeRect(x,y,ww,hh);g.setLineDash([]);g.font='600 12px sans-serif';const text=(selected?'SELECTED ':'PERSON ')+'#'+t.id+(F.nameOf(t.id)?' · '+F.nameOf(t.id).toUpperCase():'');g.fillStyle=selected?'#6de3e1':'#edf3fa';g.fillText(text,x+5,Math.max(15,y-7));});
+  const hints=Garuda.returnHints(S,F),idn=Garuda.identityStatus(S,F.id,hints);
+  S.tracks.filter(t=>t.label==='person').forEach(t=>{const x=a.ox+t.x*a.k,y=a.oy+t.y*a.k,ww=t.w*a.k,hh=t.h*a.k,mark=Garuda.trackMark(t.id,F.id,hints,idn),other=mark.role==='other',selected=mark.role==='selected';
+    g.strokeStyle=other?'#ffffff70':selected&&!t.coasting?'#6de3e1':'#ffbf69';g.lineWidth=other?1:mark.role==='proposed'?5:3;g.setLineDash(t.coasting||mark.role==='similar'||mark.role==='unsure'?[6,5]:[]);g.strokeRect(x,y,ww,hh);g.setLineDash([]);g.font='600 12px sans-serif';const text=mark.text+(F.nameOf(t.id)?' · '+F.nameOf(t.id).toUpperCase():'');g.fillStyle=other?'#edf3fa':selected?'#6de3e1':'#ffbf69';g.fillText(text,x+5,Math.max(15,y-7));});
   if(F.gesturesEnabled)for(const t of S.tracks){if(!t.kpts||t.coasting)continue;g.strokeStyle=t.id===F.id?'#6de3e1':'#ffffff66';g.lineWidth=2;for(const [i,j]of[[5,6],[5,7],[7,9],[6,8],[8,10],[5,11],[6,12],[11,12]]){const p=t.kpts[i],q=t.kpts[j];if(p[2]<.35||q[2]<.35)continue;g.beginPath();g.moveTo(a.ox+p[0]*a.k,a.oy+p[1]*a.k);g.lineTo(a.ox+q[0]*a.k,a.oy+q[1]*a.k);g.stroke();}}
   if(F.faceEnabled)for(const t of S.tracks){if(!t.face||t.face.age_ms>1800)continue;const [x,y,w,h]=t.face.bbox;g.strokeStyle='#ffbf69';g.lineWidth=1;g.strokeRect(a.ox+x*a.k,a.oy+y*a.k,w*a.k,h*a.k);}
 }
@@ -213,7 +214,8 @@ function tick(now){requestAnimationFrame(tick);if(now-lastPaint<32)return;const 
   // Assert this display's target on the camera when it changes. This does not wait for a
   // position: with stereo follow the position needs the camera's selection, so waiting would
   // deadlock after a return under a new track ID.
-  {const req=targetSync.next(S,F.id,now);if(req)sendTargetSync(req);}
+  // Not after a detector or camera restart: the same number there is somebody else.
+  if(F.selectionCurrent(S)){const req=targetSync.next(S,F.id,now);if(req)sendTargetSync(req);}
   updateUI(o,now);drawOverlay();drawMap(o,now);drawGimbal(dt);
 }requestAnimationFrame(tick);
 

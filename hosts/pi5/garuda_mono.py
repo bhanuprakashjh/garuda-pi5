@@ -25,7 +25,7 @@ from hailo_yolo_world import HailoYoloWorld, N_SLOTS, embed_prompts, set_prompt_
 from hailo_yolo_pose import HailoYoloPose
 from bytetrack import ByteTracker
 from mono_wait import parse_after, event_stream, WAIT_LIMIT_S
-from mono_state import mount_setting, onboard_obs, build_snapshot, capabilities, attach_kpts, select_by_id, select_track, positive_range, range_valid, prune_unmatched, note_matched
+from mono_state import mount_setting, onboard_obs, recovery_setting, build_snapshot, capabilities, attach_kpts, select_by_id, select_track, positive_range, range_valid, prune_unmatched, note_matched
 from mono_demo import asset as demo_asset
 from mono_appearance import describe_people
 from mono_faces import FaceWorker
@@ -64,9 +64,25 @@ _mount = {"value": _mount_value, "gen": 0}
 _onboard = OnboardFollower(OnboardConfig())
 from mono_transmit import Transmit
 _transmit = Transmit()     # where the operator asked the command to go; this process itself sends nothing
+# Who resumes after the selected person was lost: "operator" (default) or "auto" (experimental,
+# simulation with a fixed camera only; ignored while the mount is a vehicle).
+RECOVERY = os.environ.get("GARUDA_MONO_RECOVERY", "operator")
+
+
+def _new_owner(recovery):
+    """Who keeps the pinned selection: by appearance with re-ID loaded, else by the unbroken track
+    alone. None = nobody (automatic mode without re-ID: the tracker's own coasting decides)."""
+    if _reid["model"] is not None:
+        return IdentityOwner(recovery=recovery)
+    return TrackOwner() if recovery == "operator" else None
+
+
 def _set_mount(value):
     """Caller holds _lock. Withdraws the published command and the limiter's memory, and makes
-    any computation still in flight for the old mount unpublishable (generation check)."""
+    any computation still in flight for the old mount unpublishable (generation check).
+    A person the camera re-found by itself is not carried over to a mount that needs an operator."""
+    if recovery_setting(RECOVERY, value) != recovery_setting(RECOVERY, _mount["value"]):
+        _operator_select(None, False)
     _mount.update(value=value, gen=_mount["gen"] + 1)
     _onboard.reset()
     _transmit.off("camera mount changed")
@@ -75,7 +91,7 @@ def _set_mount(value):
 
 _shadow = Recorder(os.path.expanduser("~/garuda-onboard-records"))   # numbers only, bounded, started on request
 import copy
-from mono_identity import IdentityOwner, crop_order
+from mono_identity import IdentityOwner, TrackOwner, crop_order
 # The identity owner keeps the pinned selection across track-ID changes (needs re-ID embeddings).
 # It is only ever replaced, together with the frame its decision belongs to, at publication.
 _recorder = Recorder(os.path.expanduser("~/garuda-reid-records"))    # numbers only, started on request, self-stopping
@@ -484,25 +500,30 @@ def loop(det, engines):
                 deferred.clear()
                 print("re-id error:", e)
                 _reid.update(embeddings={}, ms=None, crops=0)
-            # One identity decision for everyone downstream: if the pinned person's track ID
-            # changed, move the camera's own selection to the new ID (or hold when unsure).
-            # Worked out on a COPY: nothing authoritative changes until this frame is published
-            # (after the camera-run and selection checks), so a result that is thrown away can
-            # neither move the selection nor announce a re-bind (astra-0062 finding 2).
-            if pinned and lid is not None:
-                staged_owner = copy.deepcopy(_reid["owner"]) if _reid["owner"] is not None else IdentityOwner()
-                if staged_owner.tid is None or getattr(staged_owner, "selection_gen", None) != sel_gen:
+        # One identity decision for everyone downstream: hold when unsure, and after a loss until
+        # the operator selects (in automatic mode: move the camera's own selection to the new ID).
+        # Worked out on a COPY: nothing authoritative changes until this frame is published
+        # (after the camera-run and selection checks), so a result that is thrown away can
+        # neither move the selection nor announce a re-bind (astra-0062 finding 2).
+        by_look = _reid["model"] is not None
+        recovery = recovery_setting(RECOVERY, _mount["value"])
+        staged_owner = _new_owner(recovery)
+        if pinned and lid is not None:
+            if staged_owner is not None:
+                current = _reid["owner"]
+                if current is not None and current.tid is not None and getattr(current, "selection_gen", None) == sel_gen:
+                    staged_owner = copy.deepcopy(current)
+                else:
                     staged_owner.select(lid, capture_t)  # an operator selection starts a fresh identity
                     staged_owner.selection_gen = sel_gen
-                visible = [dict(id=t.track_id, emb=_reid["embeddings"].get(t.track_id), pos=None,
-                                box=tuple(t.bbox), conf=float(t.conf), deferred=t.track_id in deferred,
-                                crop_ok=t.track_id in attempted)
-                           for t in alive if t.cls == "person" and t.time_since_update == 0]
-                decision = staged_owner.update(capture_t, visible)
+                decision = staged_owner.update(capture_t, [
+                    dict(id=t.track_id, emb=_reid["embeddings"].get(t.track_id), pos=None,
+                         box=tuple(t.bbox), conf=float(t.conf), deferred=t.track_id in deferred,
+                         crop_ok=t.track_id in attempted) if by_look else dict(id=t.track_id)
+                    for t in alive if t.time_since_update == 0 and (t.cls == "person" or not by_look)])
                 lid = decision["target"]                # this frame's lock and stereo are for the decided track
-            else:
-                staged_owner = IdentityOwner()
-                decision = staged_owner.summary(capture_t)
+        elif by_look:
+            decision = staged_owner.summary(capture_t)
         appearances = describe_people(img, alive)
         locked = select_track(alive, lid, want_cls, pinned, REACQ)
         with _lock:
@@ -612,8 +633,8 @@ def loop(det, engines):
             if _lockid["gen"] != sel_gen:
                 _onboard.reset()                        # this frame's step ran on the old selection: forget it
                 continue                                # the operator changed the selection during this frame: its lock, stereo and identity are for the old one
-            if staged_owner is not None:                # identity, selection and frame change together
-                _reid["owner"] = staged_owner
+            _reid["owner"] = staged_owner               # identity, selection and frame change together
+            if decision is not None:
                 if pinned and operator_lid is not None and decision["target"] != _lockid["id"]:
                     _lockid["id"] = decision["target"]  # the owner following the same person: not a new operator selection
             _state.update(identity=dict(decision, frame_seq=seq, frame_epoch=f"{capture_epoch}:{cur_gen}",
@@ -791,7 +812,9 @@ def make_handler():
                           "inferences": _stats["inferences"], "instance": INSTANCE,
                           "capabilities": dict(capabilities(s.get("frame_source"), OAK_PAIR or OAK_BOX, not SKIP_MONO_DEPTH, _engine["name"], _mount["value"]),
                                                mount_locked=MOUNT_LOCKED, onboard_recording=_shadow.active()),
-                          **({"reid": {"crops": _reid["crops"], "ms": _reid["ms"]}, "identity": s.get("identity")} if _reid["model"] is not None else {})}})
+                          "recovery": recovery_setting(RECOVERY, _mount["value"]),
+                          **({"identity": s.get("identity")} if _reid["model"] is not None or s.get("identity") is not None else {}),
+                          **({"reid": {"crops": _reid["crops"], "ms": _reid["ms"]}} if _reid["model"] is not None else {})}})
         def do_GET(self):
             p = urlparse(self.path).path
             if p in ("/", "/index.html"):

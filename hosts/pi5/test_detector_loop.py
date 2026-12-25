@@ -40,6 +40,7 @@ class FakeDetector:
     def __init__(self):
         self.holds = []                       # threading.Event per upcoming call
         self.empty = False                    # True: the person is not detected
+        self.people = [Det()]
         self.calls = 0
         self.cv = threading.Condition()
 
@@ -50,7 +51,7 @@ class FakeDetector:
             self.cv.notify_all()
         if hold is not None:
             hold.wait(5)
-        return [] if self.empty else [Det()]
+        return [] if self.empty else list(self.people)
 
     def wait_calls(self, n, timeout=3.0):
         with self.cv:
@@ -521,6 +522,165 @@ def test_a_command_computed_across_a_mount_or_selection_change_is_never_installe
     assert published(g, push(g, "W" + change, 12, dt=0.001))
     with g._lock:
         assert g._state.get("onboard") is None
+
+
+# ---- a lost person is resumed by the operator, not by the camera -------------------------------
+def visible(snap):
+    return [t["id"] for t in snap["tracks"] if not t["coasting"]]
+
+
+@pytest.fixture
+def aboard(mono):
+    """The camera on the vehicle, one person selected through the page's own route, real time."""
+    g, det = mono, mono.det_under_test
+    server = g.ThreadingHTTPServer(("127.0.0.1", 0), g.make_handler())
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{server.server_port}"
+
+    class Page:
+        n = 0
+
+        def frame(self):
+            time.sleep(max(0.0, (CLOCK["t"] or 0) + 1 / 15 - time.monotonic()))
+            Page.n += 1
+            assert published(g, push(g, "R", Page.n))
+            with _urlopen(url + "/api/state", timeout=2) as r:
+                return _json.load(r)
+
+        def frames(self, count):
+            return [self.frame() for _ in range(count)]
+
+        def click(self, tid):
+            s = self.frame()
+            q = f"id={tid}&epoch={s['frame']['epoch']}&instance={s['stats']['instance']}"
+            with _urlopen(url + "/api/select_track?" + q, data=b"", timeout=2) as r:
+                assert _json.load(r)["ok"]
+
+    def start(reid):
+        g._reid["model"] = FakeReid() if reid else None
+        g._reid["owner"] = None
+        page = Page()
+        tid = visible(page.frames(4)[-1])[0]
+        with g._lock:
+            g._set_mount("vehicle")
+        page.click(tid)
+        s = page.frames(3)[-1]
+        assert s["onboard"]["valid"] and s["onboard"]["target_id"] == tid
+        return page, tid
+    try:
+        yield g, det, start
+    finally:
+        det.empty, det.people = False, [Det()]
+        g._reid.update(model=None, owner=None)
+        with g._lock:
+            g._set_mount("fixed")
+            g._operator_select(None, False)
+            g._state.update(identity=None)
+        server.shutdown()
+        server.server_close()
+        assert published(g, push(g, "R", 9999))
+
+
+@pytest.mark.parametrize("reid", [False, True])
+def test_a_dropped_detection_or_two_resumes_without_the_operator(aboard, reid):
+    g, det, start = aboard
+    page, tid = start(reid)
+    det.empty = True
+    assert not any(s["onboard"]["valid"] for s in page.frames(2))
+    det.empty = False
+    s = page.frames(8)[-1]
+    assert s["onboard"]["valid"] and s["onboard"]["target_id"] == tid
+
+
+@pytest.mark.parametrize("reid", [False, True])
+@pytest.mark.parametrize("new_id", [False, True])
+def test_after_a_loss_there_is_no_vehicle_command_until_the_operator_selects(aboard, reid, new_id):
+    g, det, start = aboard
+    page, tid = start(reid)
+    det.empty = True
+    page.frames(6)
+    det.empty = False
+    if new_id:
+        det.people = [Det(x=60)]                     # too far from the old box to be the same track
+    seen = page.frames(20)
+    back, = visible(seen[-1])
+    assert (back != tid) == new_id
+    for s in seen:
+        assert s["onboard"]["valid"] is False and s["onboard"]["yaw_rate"] == 0.0
+        assert s["lock"]["id"] == tid                # the selection does not move to the returning person
+        d = s["stats"]["identity"]
+        assert d["target"] == tid and d["confirmed"] is False and d["needs_operator"] is True
+    assert seen[-1]["stats"]["identity"]["proposal"] == (back if reid else None)
+    page.click(back)
+    s = page.frames(2)[-1]
+    assert s["onboard"]["valid"] and s["onboard"]["target_id"] == back and s["lock"]["id"] == back
+
+
+def test_without_reid_the_identity_block_says_it_is_about_the_track_only(aboard):
+    g, det, start = aboard
+    page, tid = start(False)
+    d = page.frame()["stats"]["identity"]
+    assert d["basis"] == "track" and d["confirmed"] is True and d["target"] == tid
+    with g._lock:
+        g._operator_select(None, False)
+    s = page.frames(2)[-1]
+    assert s["stats"].get("identity") is None and s["stats"]["recovery"] == "operator"
+
+
+def test_automatic_recovery_is_refused_on_a_vehicle_and_works_on_a_fixed_camera(aboard, monkeypatch):
+    g, det, start = aboard
+    monkeypatch.setattr(g, "RECOVERY", "auto")
+    page, tid = start(True)
+    assert page.frame()["stats"]["recovery"] == "operator"
+    with g._lock:
+        g._set_mount("fixed")
+    page.click(tid)
+    page.frames(3)
+    det.empty = True
+    page.frames(6)
+    det.empty = False
+    det.people = [Det(x=60)]
+    s = page.frames(12)[-1]
+    assert s["stats"]["recovery"] == "auto" and s["stats"]["identity"]["confirmed"]
+    assert s["lock"]["id"] == s["stats"]["identity"]["target"] != tid
+
+
+def test_a_selection_made_in_automatic_mode_does_not_carry_over_to_a_vehicle(aboard, monkeypatch):
+    g, det, start = aboard
+    monkeypatch.setattr(g, "RECOVERY", "auto")
+    page, tid = start(True)
+    with g._lock:
+        g._set_mount("fixed")
+    page.click(tid)
+    assert page.frames(3)[-1]["stats"]["identity"]["confirmed"]
+    with g._lock:
+        g._set_mount("vehicle")
+    for s in page.frames(10):
+        assert s["onboard"]["valid"] is False and s["onboard"]["reason"] == "no person selected"
+    page.click(tid)
+    assert page.frames(2)[-1]["onboard"]["valid"]
+
+
+def test_an_automatic_decision_in_flight_when_the_mount_changes_commands_nothing(aboard, monkeypatch):
+    g, det, start = aboard
+    monkeypatch.setattr(g, "RECOVERY", "auto")
+    page, tid = start(True)
+    with g._lock:
+        g._set_mount("fixed")
+    page.click(tid)
+    page.frames(3)
+    plain = g._oak["box"].measure
+
+    def measure(*a, **k):                            # after the identity decision, before the command
+        with g._lock:
+            g._set_mount("vehicle")
+        g._oak["box"].measure = plain
+        return plain(*a, **k)
+    g._oak["box"].measure = measure
+    assert not published(g, push(g, "R", 5000), timeout=0.4)
+    with g._lock:
+        assert not (g._state.get("onboard") or {}).get("valid")
+    assert page.frame()["onboard"]["valid"] is False
 
 
 def test_depth_http_views_identify_the_displayed_pair_and_its_age(mono, monkeypatch):

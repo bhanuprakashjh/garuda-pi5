@@ -270,3 +270,13 @@ def test_terminal_camera_hold_explains_reselection(state):
     v = step(c, with_identity(moving(2, 7, 7), target=7, confirmed=False, state=state), .1)
     assert v[:2] == (0., 0.) and c.target is None
     assert 'select again' in c.reason
+
+
+def test_the_lab_holds_and_says_so_while_the_camera_waits_for_the_operator():
+    c = flying()
+    c.reacquire = True                      # even with automatic return allowed in the lab
+    for n in range(2, 12):
+        s = with_identity(moving(n, 7, 7), target=7, confirmed=False, state='proposed', needs_operator=True, proposal=7)
+        v = step(c, s, n * .05)
+        assert v[:2] == (0., 0.) and c.target is None and c.target_id == 7
+    assert 'confirm' in c.reason and 'camera page' in c.reason

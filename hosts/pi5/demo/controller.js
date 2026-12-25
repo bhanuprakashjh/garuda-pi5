@@ -21,7 +21,7 @@ function recognise(people,face){
   return top.name;
 }
 class ReturnMatcher {
-  constructor(){this.profiles=[];this.lastSeen=-Infinity;this.lastSeq=null;this.candidate=null;this.excluded=new Set();this.reason='';this.faceRequired=false;this.faceProfiles=[];}
+  constructor(){this.profiles=[];this.lastSeen=-Infinity;this.lastSeq=null;this.candidate=null;this.excluded=new Set();this.reason='';this.faceRequired=false;this.faceProfiles=[];this.similar=[];}
   remember(t,s,now){
     if(s.frame.seq===this.lastSeq)return;this.lastSeq=s.frame.seq;this.lastSeen=now;this.candidate=null;
     for(const other of s.tracks)if(other.id!==t.id&&other.label==='person'&&!other.coasting)this.excluded.add(other.id);
@@ -33,7 +33,7 @@ class ReturnMatcher {
     }
   }
   find(s,now,oldId){
-    this.reason='Target out of view • waiting for return';
+    this.reason='Target out of view • waiting for return';this.similar=[];
     if(now-this.lastSeen>30000){this.candidate=null;this.reason='Return window expired • select again';return null;}
     const profiles=this.faceRequired?this.faceProfiles:this.profiles;
     if(!profiles.length){this.candidate=null;this.reason=this.faceRequired?'Enroll the selected face before leaving view':'No appearance reference • select again';return null;}
@@ -42,7 +42,8 @@ class ReturnMatcher {
       .map(t=>({t,score:Math.max(...profiles.map(p=>similarity(p,this.faceRequired?t.face.embedding:t.appearance)))})).sort((a,b)=>b.score-a.score);
     const top=candidates[0];
     if(!top||top.score<(this.faceRequired ? .50 : .90)||this.excluded.has(top.t.id)){this.candidate=null;if(this.faceRequired)this.reason='Waiting for the enrolled face • look toward camera';return null;}
-    if(candidates[1]&&top.score-candidates[1].score<(this.faceRequired ? .08 : .10)){this.candidate=null;this.reason='Similar-looking people • waiting for a clear match';return null;}
+    const margin=this.faceRequired ? .08 : .10;
+    if(candidates[1]&&top.score-candidates[1].score<margin){this.candidate=null;this.similar=candidates.filter(c=>top.score-c.score<margin&&!this.excluded.has(c.t.id)).map(c=>c.t.id);this.reason='Similar-looking people • waiting for a clear match';return null;}
     this.reason=this.faceRequired?'Returning face candidate • confirming match':'Returning target candidate • checking appearance';
     const sample=this.faceRequired?top.t.face.sample:s.frame.seq;
     if(this.candidate?.id!==top.t.id)this.candidate={id:top.t.id,since:now,seq:sample,frames:1};
@@ -105,7 +106,14 @@ class Flight {
   // ground at home so it can never be flying unseen, or appear mid-air when the link is dropped.
   ground(){this.airState='GROUNDED';this.altitude=0;this.fault=false;this.paused=false;this.flightStyle='follow';this.rebase();}
   reset(){this.id=null;this.mode='IDLE';this.reason='Choose a person to begin';this.goodSince=null;this.fault=false;this.paused=false;this.enrolling=false;this.faceSamples=[];if(this.matcher)this.matcher.faceProfiles=[];this.faceMessage=this.faceEnabled?'Select a person, then enroll their face':'Face matching off';}
+  // Whether the selection was made on the camera run and detector process shown: a track number
+  // means nothing in another one, so it must not be asserted there.
+  selectionCurrent(s){return this.id!==null&&!this.requiresSelection&&!!s&&this.epoch===s.frame?.epoch&&(this.instance??null)===(s.stats?.instance??null);}
+  // Clothing colour can point at a returning person. It never changes the selection by itself,
+  // unless the camera says it runs in automatic mode (a simulation setting).
+  suggest(s,now){const match=this.matcher?.find(s,now,this.id)||null;this.hint={proposal:match?.id??null,similar:this.matcher?.similar||[]};return match;}
   observation(now,project){
+    this.hint={proposal:null,similar:[]};
     if(this.id===null)return {reason:'Choose a person to begin'};
     if(this.paused)return {reason:'Paused by operator'};
     if(this.fault)return {reason:'Signal-loss test • simulated interruption'};
@@ -116,13 +124,17 @@ class Flight {
     // Track IDs mean nothing across a detector restart, even if the camera's own run continued.
     if((this.instance??null)!==(s.stats?.instance??null)){this.requiresSelection=true;return {reason:'Detector restarted • select again'};}
     if(this.requiresSelection)return {reason:'Target identity uncertain • select again'};
-    if(s.stats?.identity?.target===this.id&&s.stats.identity.confirmed===false)return {reason:identityAdvice(identityStatus(s,this.id))};
     let t=s.tracks?.find(t=>t.id===this.id);
+    if(s.stats?.identity?.target===this.id&&s.stats.identity.confirmed===false){
+      if(s.stats.identity.basis==='track'&&s.stats.identity.needs_operator===true&&(!t||t.coasting))this.suggest(s,now);
+      return {reason:identityAdvice(identityStatus(s,this.id,returnHints(s,this)))};
+    }
     if(!t||t.coasting){
       // When the camera keeps the identity itself (learned re-ID), this display does not make its
       // own colour-based guess; it adopts the camera's decision when one arrives (app.js).
-      const match=s.stats?.identity?null:this.matcher?.find(s,now,this.id);
+      const match=s.stats?.identity?null:this.suggest(s,now);
       if(!match)return {reason:s.stats?.identity?'Target out of view • camera is looking for the same person':(this.matcher?.reason||'Target out of view • waiting for return')};
+      if(s.stats?.recovery!=='auto')return {reason:'#'+match.id+' looks like the selected person • click to confirm'};
       this.id=match.id;t=match;this.goodSince=null;this.reacquired=true;
     }
     if(!finite(t.conf)||t.conf<0.45)return {reason:'Target confidence low'};
@@ -461,9 +473,9 @@ class LiveDisplay{
 // One request at a time; a reply that never arrives is abandoned after timeoutMs; a reply to
 // an abandoned or superseded request confirms nothing.
 class TargetSync{
-  constructor(timeoutMs=2000,graceMs=600,retryMs=150){this.timeoutMs=timeoutMs;this.graceMs=graceMs;this.retryMs=retryMs;this.acked=null;this.pending=null;this.n=0;this.lastTry=-Infinity;this.timeouts=0;this.failures=0;}
+  constructor(timeoutMs=2000,graceMs=600,retryMs=150,goneMs=300){this.goneMs=goneMs;this.timeoutMs=timeoutMs;this.graceMs=graceMs;this.retryMs=retryMs;this.acked=null;this.pending=null;this.n=0;this.lastTry=-Infinity;this.timeouts=0;this.failures=0;this.gone=null;this.cancelled=null;}
   key(s,id){return JSON.stringify([s?.stats?.instance??null,s?.frame?.epoch??null,id]);}
-  forget(){this.acked=null;}
+  forget(){this.acked=null;this.gone=null;this.cancelled=null;}
   // A request to send now ({token,id,instance,epoch,track}), or null.
   next(s,id,now){
     if(this.pending&&now-this.pending.t>=this.timeoutMs){this.pending=null;this.timeouts++;}
@@ -472,9 +484,13 @@ class TargetSync{
     if(typeof instance!=='string'||!instance||typeof epoch!=='string'||!epoch)return null;
     const key=this.key(s,id);
     if(this.acked&&this.acked.key===key)return null;
-    if(this.pending||now-this.lastTry<this.retryMs)return null;
+    // A click is about the person seen then. Once they have been out of view, whoever carries the
+    // number next needs a new click: the old request is dropped instead of delivered late.
     const track=(s.tracks||[]).find(t=>t.id===id&&!t.coasting&&t.label==='person');
-    if(!track)return null;
+    if(!track){if(this.gone?.key!==key)this.gone={key,t:now};return null;}
+    if(this.gone?.key===key&&now-this.gone.t>this.goneMs)this.cancelled=key;
+    this.gone=null;
+    if(this.cancelled===key||this.pending||now-this.lastTry<this.retryMs)return null;
     this.pending={token:++this.n,key,t:now};this.lastTry=now;
     return {token:this.pending.token,id,instance,epoch,track};
   }
@@ -485,9 +501,10 @@ class TargetSync{
     if(!ok){this.failures++;return false;}
     this.acked={key:p.key,t:now};return true;
   }
-  // 'idle' | 'unsynced' | 'pending' | 'synced' | 'displaced'
+  // 'idle' | 'unsynced' | 'pending' | 'synced' | 'displaced' | 'cancelled'
   status(s,id,now){
     if(id===null||id===undefined)return 'idle';
+    if(this.cancelled===this.key(s,id))return 'cancelled';
     if(!this.acked||this.acked.key!==this.key(s,id))return this.pending?'pending':'unsynced';
     if(s?.lock?.id===id)return 'synced';
     return now-this.acked.t<this.graceMs?'pending':'displaced';   // the state shown may predate the confirmation
@@ -584,7 +601,7 @@ function transmitView(s,fresh=true){
   return {request,sending,banner,status,stream,available:{sim:alive('sim'),fc:alive('fc')},real:request==='fc'&&sending};
 }
 const ONBOARD_MAX_AGE_MS=400;   // the page's own bound; a larger limit reported by the detector is not obeyed
-function onboardView(s,fresh,ageMs){
+function onboardView(s,fresh,ageMs,hints){
   if(mountOf(s).mount!=='vehicle')return null;
   const o=s.onboard,lim=o?.limits||{},num=v=>typeof v==='number'&&Number.isFinite(v);
   const same=!!o&&o.frame_seq===s.frame?.seq&&o.frame_epoch===s.frame?.epoch&&o.instance===s.stats?.instance;
@@ -595,7 +612,7 @@ function onboardView(s,fresh,ageMs){
   const source=o?.range_source==='stereo'?'stereo distance (unvalidated)':o?.range_source==='box_height'?'box size (a proxy, not a distance)':'no distance source';
   const turn=Math.abs(yaw)<.005?'no turn':(yaw>0?'turn right ':'turn left ')+Math.abs(yaw).toFixed(2)+' rad/s';
   const move=Math.abs(forward)<.005?'no forward motion'+(valid&&o.forward_reason&&o.forward_reason!=='ok'?' ('+o.forward_reason+')':''):(forward>0?'forward ':'back ')+Math.abs(forward).toFixed(2)+' m/s';
-  const text=String(o?.reason||'hold');
+  const idn=identityStatus(s,s.stats?.identity?.target,hints),text=idn?.operator?identityAdvice(idn):String(o?.reason||'hold');
   return {mode:valid?'FOLLOW':'HOLD',style:valid?'FOLLOW':'HOLD',valid,
     reason:problem||(valid?'Would follow person #'+o.target_id:text.charAt(0).toUpperCase()+text.slice(1)),
     detail:(valid?turn+' · '+move:'All speeds zero')+' · '+transmitView(s,fresh).banner,send:transmitView(s,fresh),
@@ -636,20 +653,50 @@ function rangeReadout(s,id,fresh,caps){
 }
 // Whether the camera is sure it still has the selected person. null = this detector keeps no
 // identity (or it is about somebody else): show nothing rather than a reassuring default.
-function identityStatus(s,id){
+// `hints` (returnHints) adds what the page itself noticed when the camera has no appearance model.
+function identityStatus(s,id,hints){
   const d=s?.stats?.identity;
   if(id===null||id===undefined||!d||d.target!==id)return null;
   // A green badge needs a decision made on exactly the frame shown, by this detector process.
   const current=d.frame_seq===s.frame?.seq&&d.frame_epoch===s.frame?.epoch&&d.instance===s.stats?.instance&&d.instance!==undefined;
   if(!current||!Number.isInteger(d.frame_seq)||!d.frame_epoch||!d.instance)return {level:'warn',text:'WAITING FOR CURRENT IDENTITY'};
+  if(d.state==='tracking'&&d.confirmed===true&&d.basis==='track')return null;   // an unbroken track, not a recognised person
   if(d.state==='tracking'&&d.confirmed===true)return {level:'ok',text:Number.isInteger(d.rebound_from)?'SAME PERSON · RE-FOUND (WAS #'+d.rebound_from+')':'SAME PERSON · CONFIRMED'};
+  if(d.needs_operator===true&&d.state!=='expired'&&d.state!=='no_reference'){
+    const proposal=hints?.proposal??d.proposal,similar=hints?.similar?.length?hints.similar:d.similar||[];
+    if(Number.isInteger(proposal))return {level:'warn',text:'IS #'+proposal+' THE SAME PERSON? · CLICK TO CONFIRM',operator:true};
+    if(similar.length>1)return {level:'bad',text:'TWO PEOPLE LOOK ALIKE · SELECT AGAIN',operator:true};
+    return {level:'bad',text:'PERSON LOST · CLICK THEM TO RESUME',operator:true};
+  }
   if(d.state==='ambiguous'&&d.reason==='incomplete appearance comparison')return {level:'warn',text:'WAITING FOR APPEARANCE CHECKS'};
   if(d.state==='ambiguous')return {level:'bad',text:'TWO PEOPLE LOOK ALIKE · SELECT AGAIN'};
   if(d.state==='expired'||d.state==='no_reference')return {level:'bad',text:'IDENTITY LOST · SELECT AGAIN'};
   if(d.state==='searching'||d.state==='confirming')return {level:'warn',text:'LOOKING FOR THE SELECTED PERSON'};
   return {level:'warn',text:'CHECKING IDENTITY'};
 }
+// Which people in view may be the lost one, for this frame and this page's target only. From the
+// camera's appearance model when it has one, else from this page's clothing-colour comparison.
+function returnHints(s,flight){
+  const d=s?.stats?.identity,none={proposal:null,similar:[]};
+  if(!s||flight?.id===null||flight?.id===undefined)return none;
+  let h=flight.hint||none;
+  if(d&&d.basis!=='track'){
+    if(d.target!==flight.id||d.needs_operator!==true||d.frame_seq!==s.frame?.seq||d.frame_epoch!==s.frame?.epoch||d.instance!==s.stats.instance)return none;
+    h=d;
+  }
+  const here=id=>(s.tracks||[]).some(t=>t.id===id&&t.label==='person'&&!t.coasting);
+  return {proposal:here(h.proposal)?h.proposal:null,similar:(h.similar||[]).filter(here)};
+}
+// How one person's box is labelled: what they are to the selection, and what a click would do.
+function trackMark(id,selected,hints,status){
+  if(id===hints.proposal)return {role:'proposed',text:'SAME PERSON? CLICK TO CONFIRM #'+id};
+  if(hints.similar.includes(id))return {role:'similar',text:'LOOKS SIMILAR #'+id};
+  if(id===selected)return status?.operator?{role:'unsure',text:'NOT CONFIRMED #'+id}:{role:'selected',text:'SELECTED #'+id};
+  return {role:'other',text:'PERSON #'+id};
+}
 function identityAdvice(status){
+  if(status?.operator&&status.level==='warn')return status.text.match(/#\d+/)[0]+' looks like the selected person • click to confirm';
+  if(status?.text.startsWith('PERSON LOST'))return 'Person lost • click them to resume';
   if(status?.level==='bad')return status.text.startsWith('TWO PEOPLE')?'Two people look alike • select again':'Identity lost • select again';
   if(status?.text==='WAITING FOR CURRENT IDENTITY')return 'Waiting for the camera’s current identity decision';
   return 'Camera is checking that this is still the selected person';
@@ -810,6 +857,6 @@ class MapFit{
   }
   reset(){this.cur=null;this.smaller={};}
 }
-const api={labFlightStatus,mountOf,onboardView,transmitView,recognise,validPeople,cleanName,depthViews,capabilities,rangeReadout,identityStatus,labView,labControl,labSourceFor,Unlinker,MapFit,cameraLabel,adoptIdentity,TargetSync,LabLink,Flight,ReturnMatcher,similarity,distance,stereo,stereoPoint,StereoRange,PositionSource,LiveGate,LiveDisplay,decodeCloud,cloudPoints,cloudPivot,cloudProjection,renderCloud,homography,project,inside};
+const api={labFlightStatus,mountOf,onboardView,transmitView,recognise,validPeople,cleanName,depthViews,capabilities,rangeReadout,identityStatus,identityAdvice,returnHints,trackMark,labView,labControl,labSourceFor,Unlinker,MapFit,cameraLabel,adoptIdentity,TargetSync,LabLink,Flight,ReturnMatcher,similarity,distance,stereo,stereoPoint,StereoRange,PositionSource,LiveGate,LiveDisplay,decodeCloud,cloudPoints,cloudPivot,cloudProjection,renderCloud,homography,project,inside};
 if(typeof module!=='undefined')module.exports=api;root.Garuda=api;
 })(typeof globalThis!=='undefined'?globalThis:this);

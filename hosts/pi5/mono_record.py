@@ -26,7 +26,8 @@ def frame_record(seq, capture_t, lock_id, pinned, tracks_full, stereo, embedding
         # keep it, and increment the per-selection bind counter instead.
         extra["selection_gen"] = int(selection_gen)
         extra["identity"] = None if identity is None else {
-            k:identity.get(k) for k in ("state","confirmed","target","binds","rebound_from","reason")
+            k:identity.get(k) for k in ("state","confirmed","target","binds","rebound_from","reason",
+                                        "needs_operator","proposal","similar","recovery","basis")
         }
     if pair and capture_ns is not None:
         extra["oak"] = dict(capture_ns=int(capture_ns),epoch=pair["epoch"],rgb_seq=pair["rgb_seq"],

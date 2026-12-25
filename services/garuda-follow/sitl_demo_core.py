@@ -142,7 +142,8 @@ class DemoControl:
             # The camera is not sure this track is still the selected person: no position, hold.
             self.target=None;self.lock_state='LOST'
             state=identity.get('state')
-            if state=='ambiguous':self.reason='Two people look alike • select again'
+            if identity.get('needs_operator') is True:self.reason='Selected person was lost • confirm them on the camera page'
+            elif state=='ambiguous':self.reason='Two people look alike • select again'
             elif state in ('expired','no_reference'):self.reason='Identity lost • select again'
             else:self.reason='Camera is checking that this is still the selected person • hold'
             return None
