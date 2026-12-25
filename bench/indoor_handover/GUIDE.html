@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Garuda • Chennai indoor test guide</title>
+<style>
+@page{size:A4;margin:0}*{box-sizing:border-box}body{margin:0;color:#163146;background:#e6eff2;font:11pt/1.44 'DejaVu Sans',sans-serif;counter-reset:pageNumber;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+section{counter-increment:pageNumber;background:white;width:210mm;height:297mm;margin:0 auto 8mm;padding:14mm 16mm 17mm;position:relative;break-after:page}
+section:last-of-type{break-after:auto}section:before,section:after{display:block;color:#126a67;font-size:8.7pt;font-weight:bold;letter-spacing:1.4px}
+section:before{content:'GARUDA    /    CHENNAI                                      INDOOR TESTS     •     1.0';white-space:pre;border-bottom:2px solid #10a48f;padding-bottom:3mm;margin-bottom:6mm}
+section:after{position:absolute;bottom:9mm;left:16mm;right:16mm;border-top:1px solid #abc4cd;padding-top:2mm;content:'SIMULATION   /   NO FLIGHT                                     25 DEC 2026       •       ' counter(pageNumber,decimal-leading-zero);white-space:pre}
+@media print{section{margin:0}}h1,h2,h3,p,ul,ol,table,aside,figure{margin:0 0 3.3mm}
+h1,h2{color:#0f283c;line-height:1.13;letter-spacing:-.7px}h1{font-size:31pt}h2{font-size:23pt}h3{font-size:13pt;color:#0b7066;margin-top:4mm;margin-bottom:1.6mm}
+.lead{font-size:13pt;line-height:1.4;color:#3c6176;margin-bottom:5mm}
+ul,ol{padding-left:6.5mm}li{margin-bottom:2.2mm;padding-left:1mm}li::marker{color:#08766a;font-weight:bold}
+aside{background:#e5f6f1;padding:3.5mm 4mm;border-left:1.2mm solid #0b998b}
+.warn{background:#fff1e3;border-left-color:#df792f;color:#723b17}
+strong,b{color:#0d3f54}table{width:100%;border-collapse:collapse;font-size:10.2pt;line-height:1.4}
+th,td{vertical-align:top;padding:2.45mm 2.6mm;text-align:left;border-bottom:1px solid #d3dfe6}
+th{background:#133448;color:white}tr:nth-child(odd) td{background:#f0f6f8}td:first-child{color:#10675f;font-weight:bold;white-space:nowrap}
+img{width:100%;display:block;border-radius:2mm}figcaption,.fine{font-size:9.3pt;color:#486578;line-height:1.42;margin-top:1.8mm}
+figure{break-inside:avoid}.split{display:grid;grid-template-columns:1fr 1fr;gap:4mm}
+pre{font:9pt/1.45 'DejaVu Sans Mono',monospace;padding:3mm;background:#112a3d;color:white;white-space:pre-wrap;overflow-wrap:anywhere;border-radius:1.5mm;margin:2mm 0 3mm}
+code{font:9.5pt 'DejaVu Sans Mono',monospace;overflow-wrap:anywhere}a{color:inherit;text-decoration:none}.small li{margin-bottom:1.4mm}.small{font-size:10.4pt}
+section:nth-of-type(10) .small{font-size:10.1pt}section:nth-of-type(10) h3{margin-top:3mm}
+</style></head><body>
+<section>
+<h1>Map a room, follow a route<br>and return Home</h1>
+<p class="lead">Chennai operator guide &nbsp; / &nbsp; Offline simulation and site observations</p>
+<figure><img style="width:91%;margin:auto" src="images/loop.jpg"><figcaption>A simulated stereo camera and the grid it helped build. The white trace comes from the flight log. The controller used visual-inertial odometry (VIO) and stereo depth.</figcaption></figure>
+<aside class="warn"><b>Keep the aircraft disconnected.</b> This package supports desktop exercises and optional detached-camera observations. Leave the working Pi, launch scripts, bridge and flight controller unchanged. No result here authorizes indoor flight.</aside>
+<h3>Choose your starting point</h3>
+<table><tr><th>What you have</th><th>Work to complete</th><th>Pages</th></tr>
+<tr><td>Laptop only</td><td>Extract the kit, run the 15 checks and replay a saved case.</td><td>2–5</td></tr>
+<tr><td>Route to investigate</td><td>Draw a request on the recorded survey. Check the evidence.</td><td>6–7</td></tr>
+<tr><td>Unfamiliar venue</td><td>Walk the site, log hazards and model the uncertain areas.</td><td>8–9</td></tr>
+<tr><td>Spare camera rig</td><td>Optional bench recording with a separate host.</td><td>10</td></tr>
+<tr><td>Reports to return</td><td>Save, send, triage and repeat the same case next time.</td><td>11–13</td></tr></table>
+</section>
+<section>
+<h2>First session on a laptop</h2>
+<p class="lead">Allow about 30 minutes for a first pass. A second person can record outcomes while the operator works through the tests.</p>
+<h3>Prepare the workspace</h3>
+<ol>
+<li>Copy the ZIP to a local folder. Use <b>Extract All</b> or your normal archive manager. Keep the extracted files together. Opening a page inside an archive preview can leave the controls unresponsive.</li>
+<li>Create an empty folder outside the kit for reports. Use a neutral code such as <b>CHN01</b>. Label attempts A, B, C. Keep each original, including incomplete attempts.</li>
+<li>Open <b>START.html</b> in a current desktop Chrome or Edge browser with JavaScript enabled. The tested browser was Chrome on Linux. No login, internet, camera, Pi, simulation installation or aircraft is needed. Deny unexpected device or network prompts.</li>
+<li>Check that the header shows <b>INDOOR 1.0</b>, the map shows H and three stops, and the state is <b>UNSCANNED</b>. Scroll down to find the report controls. On narrow screens the controls appear below the map.</li>
+</ol>
+<h3>Run a first round trip</h3>
+<ol>
+<li>Select <b>Open aisle</b> and press <b>Reset room</b>. Choose <b>Scan Home</b>. The state should change to READY. Leave speed at 0.40 m/s, grid radius at 0.75 m and simulated fault at None.</li>
+<li>Choose <b>Run at 5×</b>. Watch the white ring pass stops 1, 2, 3 and retrace 2, 1, H. Open <b>Events</b> below the map to check the order. HOME should show 16.00 m planned and 40.0 s elapsed. Playback takes about eight seconds.</li>
+<li>Enter CHN01, C02-A and the expected outcome HOME. Write what happened. Select <b>Save JSON</b> and locate the file in Downloads. Copy it to your reports folder. Press <b>Replay JSON</b> and open that file. Look for “Replay matched”. Select <b>Replay at 5×</b> to watch it again.</li>
+</ol>
+<aside><b>Save before editing.</b> A new setting, map click, reset or import replaces the current simulation. Record the case after setting up the scene. Closing the tab discards unsaved work.</aside>
+<p class="fine">If the expected result differs, keep the expected value from the test card. The file also records the actual state and the reason. A well-documented discrepancy is useful.</p>
+</section>
+<section>
+<h2>Read the map and edit a route</h2>
+<figure><img style="width:88%;margin:auto" src="images/desktop.png"><figcaption>Completed Open aisle exercise. The numbered stops and H are on the left. The elapsed time and result appear under the fault selector. Scroll to save.</figcaption></figure>
+<div class="split small"><div><h3>What the colours mean</h3>
+<p><b>Green</b> marks observed floor cells in the model. <b>Orange</b> marks the first solid object hit by a simulated ray. <b>Grey</b> means unobserved. <b>Pink</b> marks an exclusion you draw.</p>
+<p>The blue route has a shaded clearance corridor. Red dashes mark a rejected leg. A mint trace shows completed travel. The coordinate readout gives east and north in metres from H.</p></div>
+<div><h3>How to make changes</h3>
+<p><b>Clear route</b> removes stops. Select <b>Waypoint</b>, then click stops in order. Leave H out of the list. <b>Undo</b> reverses a change. <b>Sample route</b> restores the three stops.</p>
+<p><b>Show result</b> skips playback and enables saving even for a refusal. <b>Stop playback</b> cancels the animation. It has no connection to any vehicle.</p></div></div>
+<aside class="small">The browser uses flat 0.25 m cells, ideal motion and synthetic rays up to 7 m. The 1 m lines are a drawing aid. The grid radius is an exercise setting. Its value has no verified relationship to rotor or braking clearance.</aside>
+</section>
+<section>
+<h2>Test card A &nbsp; / &nbsp; Survey and clearance</h2>
+<p class="lead">Save a separate JSON for every row. Use the case number plus an attempt suffix, for example C04-A. Include the actual reason in your notes.</p>
+<p>Start each row with the named room and <b>Reset room</b>. Keep default settings. Select <b>Show result</b> for refusals or <b>Run at 5×</b> for movement. The first leg goes from Home to stop 1.</p>
+<table><tr><th>Case</th><th>Setup and action</th><th>Expected result</th></tr>
+<tr><td>C01</td><td>Open aisle. Leave the room unscanned and choose Show result.</td><td><b>UNSCANNED</b><br>Scan required. No travel.</td></tr>
+<tr><td>C02</td><td>Open aisle. Scan Home. Run the sample route as on page 2.</td><td><b>HOME</b><br>16 m in 40 s.</td></tr>
+<tr><td>C03</td><td>Blocked aisle. Scan Home. Check the orange partition through the first leg.</td><td><b>REFUSED</b><br>Obstacle on leg 1.</td></tr>
+<tr><td>C04</td><td>Blind corner. Scan Home once. Leave the shaded area behind the corner unseen.</td><td><b>REFUSED</b><br>Unknown on leg 3.</td></tr>
+<tr><td>C05</td><td>Blind corner. Scan Home. Select Survey view, then click the centre of stop 2 at E 5, N 0. Look for a white halo.</td><td><b>HOME</b><br>Extra coverage clears leg 3. The exercise assumes a separate handheld view.</td></tr>
+<tr><td>C06</td><td>Open aisle. Scan Home. Choose Keep-out. Click E 1.5, N 0.5 and E 2, N -0.5. The pink box must cross the first leg.</td><td><b>REFUSED</b><br>Keep-out on leg 1.</td></tr>
+<tr><td>C07</td><td>Blank room. Before scanning, use Partition. Click E 1.75, N 2 and E 2.25, N -1.5. Scan Home.</td><td><b>REFUSED</b><br>Obstacle on leg 1.</td></tr>
+<tr><td>C08</td><td>Open aisle. Scan Home. Clear route. Choose Waypoint. Click H itself once.</td><td><b>REFUSED</b><br>Duplicate stop on leg 1.</td></tr></table>
+<aside><b>Check the reason as well as the label.</b> A refusal for an unrelated reason deserves review. If the ring moves through a wall or grey area, preserve the report before trying again. Never shrink the radius just to get a pass.</aside>
+</section>
+<section>
+<h2>Test card B &nbsp; / &nbsp; Interrupted returns</h2>
+<p class="lead">These are scripted decisions in the desktop trainer. Use them to practise reading the display and documenting what stopped the route.</p>
+<ol><li>Start with Open aisle, Reset room, Scan Home and the sample route. Use 0.40 m/s and 0.75 m throughout.</li><li>Select one fault per run. Run at 5×. Expand Events, check the last time and position, and save the report before changing the fault.</li></ol>
+<table><tr><th>Case</th><th>Simulated fault</th><th>Expected result at default speed</th></tr>
+<tr><td>C09</td><td>Return corridor blocked</td><td><b>HOLD</b> at stop 3, 8 m traveled at 20 s. No return leg begins.</td></tr>
+<tr><td>C10</td><td>VIO stale</td><td><b>ABORT</b> at 10 s. Position is unreliable.</td></tr>
+<tr><td>C11</td><td>Map alignment lost</td><td><b>ABORT</b> at 10 s. The original coordinates are no longer trusted.</td></tr>
+<tr><td>C12</td><td>Depth lost</td><td><b>HOLD</b> at 10 s. Depth is unavailable.</td></tr>
+<tr><td>C13</td><td>Operator link lost</td><td><b>HOLD</b> at 10 s. Check the stated link reason.</td></tr>
+<tr><td>C14</td><td>Home pad blocked</td><td><b>HOLD</b> at H at 40 s. Touchdown remains excluded.</td></tr>
+<tr><td>C15</td><td>Battery reserve alert</td><td><b>HOLD</b> at 10 s. Log the reserve alert.</td></tr></table>
+<h3>Interpreting an interruption</h3>
+<p><b>HOLD</b> ends the ideal trace at the decision point. <b>ABORT</b> ends the plan when the position reference is suspect. Both preserve an event. No vehicle dynamics or fallback action occurs in this browser exercise.</p>
+<p>For an extra timing check repeat C02 at 0.25 m/s and 0.60 m/s. Expect 64.0 s and approximately 26.7 s. Keep all other inputs fixed. Record each attempt separately.</p>
+<aside class="warn"><b>Never recreate a fault on an aircraft.</b> Link, battery, alignment, blocked pad and depth fault handling in this table are display exercises only. A real loss of position may also prevent a vehicle from holding position.</aside>
+</section>
+<section>
+<h2>Ask for a new Gazebo route</h2>
+<p class="lead">Use this workflow when you need a physics simulation of a different path through the recorded test room.</p>
+<figure><img style="width:77%;margin:auto" src="images/ROUTE.png"><figcaption>The initial stereo survey from the first successful loop. The second example stop is 1.8 m east and 1.2 m south of H. The grey border remains unknown.</figcaption></figure>
+<ol class="small">
+<li>Save your current exercise. Click <b>Gazebo route</b> at the top of the trainer or open <b>ROUTE.html</b>. This page uses the measured simulator map. A Blank room sketch is independent of this map.</li>
+<li>For case G01, keep <b>Example</b>. Confirm stops E 1.8, N 0 and E 1.8, N -1.2. The status should say <b>Clear on saved survey</b>. Choose <b>Save simulator request</b>.</li>
+<li>For G02, choose Clear, then click one or two green cells. Leave at least 0.4 m per leg and at most 4 m total outbound. Check the 0.60 m radius and the coordinate list. Undo a point to replace it. Save only when the check clears.</li>
+<li>Use a Desk exercise venue log to record the filename, site and expected outcome. Include both JSON files in your feedback. For a rejected request, record the proposed coordinates and exact warning in the log.</li>
+</ol>
+<aside class="small">A saved request describes a simulation. It contains no authorization to move. The Gazebo runner starts a fresh survey and can refuse the points. Send unfamiliar room sketches separately for a new simulated world.</aside>
+</section>
+<section>
+<h2>Read the recorded evidence</h2>
+<p class="lead">Open Indoor-review.mp4. The six chapter times below refer to the video. The on-screen mission clock uses simulator seconds.</p>
+<table><tr><th>Video</th><th>Trial</th><th>What to verify in the logs</th></tr>
+<tr><td>00:00</td><td>Loop</td><td>Two stops, then reverse. Home distance 2.9 cm before landing and 4.4 cm after.</td></tr>
+<tr><td>00:32</td><td>Wall</td><td>The survey saw a partition. No outbound movement was requested. Max distance from H was 2.0 cm.</td></tr>
+<tr><td>00:44</td><td>Unknown</td><td>A strip of free-space evidence was deliberately withheld. Unknown coverage prevented departure.</td></tr>
+<tr><td>00:55</td><td>Changed corridor</td><td>The simulated person appeared on the return leg. The vehicle stayed at the far end. After landing it was 2.56 m from H.</td></tr>
+<tr><td>01:15</td><td>Stale pose</td><td>Mission input age reached 414 ms after a 350 ms injection. Stop excursion reached 25.4 cm. It landed 0.81 m from H.</td></tr>
+<tr><td>01:28</td><td>Editor example</td><td>Fresh survey, two stops to the south and east, reverse route. Home distance 3.3 cm before landing and 4.6 cm after.</td></tr></table>
+<div class="split">
+<figure><img src="images/change.jpg"><figcaption>Blocked return. The simulated actor appears after the outbound leg.</figcaption></figure>
+<figure><img src="images/stale.jpg"><figcaption>Delayed mission pose. The estimator supplying PX4 continued to run.</figcaption></figure>
+</div>
+<p class="small">Each trial ran once on the desktop. Logged PX4 flags showed visual position fusion, no GPS position or velocity fusion, and landing and disarm in all six. The maximum measured VIO position error across these trials was 8.74 cm. It includes the vertical axis. The film omits takeoff and landing.</p>
+<aside class="warn small">The simulated launch and local landing areas were assumed clear. Each trial begins its survey from a hover. A single horizontal slice misses ceiling and floor hazards. The stop cases do not demonstrate a safe real landing or autonomous exploration.</aside>
+</section>
+<section>
+<h2>Arriving at an unfamiliar site</h2>
+<p class="lead">Start with a walk-through and an empty record. Leave the aircraft packed. A virtual room is a rehearsal aid.</p>
+<h3>V01 &nbsp; / &nbsp; Set a new reference</h3>
+<ol>
+<li>Get site permission for access. Arrange a quiet, empty area. Assign one observer to watch the environment and one to make notes. If access or privacy is uncertain, stop at the desktop exercise.</li>
+<li>Open <b>FIELD.html</b> in a fresh tab. Enter a new anonymous site code, V01-A and Walk-through. Give a changed layout a new attempt. Use a sketch without names, addresses, access controls or sensitive room contents.</li>
+<li>On the sketch mark a repeatable physical reference as H and a second feature for the direction of the positive east arrow. Draw north 90° counterclockwise from east. These are room axes. Record approximate dimensions and at least two measured reference distances in metres where accessible.</li>
+<li>Walk only accessible floor paths with clear footing. Inspect the proposed area from floor to ceiling. Mark each obstruction, hidden area, unverified surface and route that people may enter. Record a reason if a walk-through is impossible.</li></ol>
+<h3>V02 &nbsp; / &nbsp; Challenge the assumptions</h3>
+<table><tr><th>Look for</th><th>What to put in the log</th></tr>
+<tr><td>Glass and mirrors</td><td>Mark the whole surface and the apparent space beyond it as excluded. Note reflections and windows.</td></tr>
+<tr><td>Plain or repeated texture</td><td>Record blank walls, glossy floors, repeated tiles and identical doors where visual position could be ambiguous.</td></tr>
+<tr><td>Changing light</td><td>Record dim areas, backlight, glare, flicker and transitions. Use separate records for distinct conditions.</td></tr>
+<tr><td>Thin or vertical hazards</td><td>Include cables, fans, nets, shelves, steps, drop-offs, low beams and overhead fixtures even when absent from a map.</td></tr>
+<tr><td>People or layout changes</td><td>Stop observations if the area changes. Note moving doors, chairs and footpaths. Restart the survey under a new ID.</td></tr></table>
+<aside class="small">Use <b>BLOCKED</b> for a known constraint or <b>INCOMPLETE</b> for missing observations. Log “unknown” for unavailable readings. OBSERVED means only that the walk-through was recorded.</aside>
+</section>
+<section>
+<h2>Rehearse a new layout</h2>
+<p class="lead">Use one small local area at a time. Preserve the plan that failed before making any changes.</p>
+<h3>V03 &nbsp; / &nbsp; Build an approximate desktop scene</h3>
+<ol>
+<li>Return to START.html. Select <b>Blank room</b>, Reset room and Clear route. H is fixed about 3 m from the left and bottom. Hover over the map to read coordinates. Use the 1 m grid and keep dimensions in metres.</li>
+<li>Before scanning, choose <b>Partition</b> and click opposite corners of each solid rectangular obstruction. Repeat for walls and large furniture. A single click starts a box, the next finishes it. Choose another tool to cancel the first click. Undo a mistake.</li>
+<li>Add <b>Keep-out</b> boxes for every unknown region, glass panel, overhead hazard or area people could enter. Use generous rectangles for irregular shapes. Record all simplifications. If the site does not fit, mark the boundaries of a smaller area and log the missing parts. Preserve scale.</li>
+<li>Use <b>Scan Home</b>. Orange shows only observed surfaces. A hidden part of a partition may turn grey. Place a waypoint behind a partition to check refusal. Run, record V03-A and save the JSON. Confirm that travel stayed at zero.</li>
+<li>Plan a short route using the green area. Check the whole shaded corridor. Save V03-B. If the area remains unknown, try a separate <b>Survey view</b> on a green cell and save V03-C. It represents a hypothetical extra viewpoint. It never commands the drone to seek one.</li>
+</ol>
+<h3>V04 &nbsp; / &nbsp; Change one thing</h3>
+<p>Replay V03-B. Select Return corridor blocked and run again. For a clear outbound plan expect HOLD at the final waypoint. For a plan already refused expect the original refusal. Save V04-A and the event time.</p>
+<p>For a moved wall, start a new Blank room. Keep both records and write what changed. Repeat under a new case if the operator would have interpreted the warning differently.</p>
+<aside class="warn"><b>Never transfer a sketch to the aircraft.</b> The 12 × 10 m editor cannot represent arbitrary building geometry. There is no automatic real-world map alignment, persistent localization across restarts, vertical route planning or verified obstacle avoidance in this kit.</aside>
+</section>
+<section>
+<h2>Optional detached-camera check</h2>
+<p class="lead">Only for a separate OAK-D Pro and an isolated bench host already set up for DepthAI 3, Python, NumPy and OpenCV. Skip this page without those resources.</p>
+<aside class="warn small">No aircraft or flight-controller connection. Do not unplug the team's working camera, stop services or change a deployment. Use one spare camera. Record only with permission in a clear, empty, non-sensitive area. Keep the raw session private.</aside>
+<h3>B01 &nbsp; / &nbsp; Stationary recording</h3>
+<ol class="small">
+<li>Check the mount, cable strain relief and free storage. Provide at least 2 GB free per 30 s attempt. Use local storage and a new folder outside the kit. With the camera stationary, point both lenses at a well-lit, textured, static scene. Avoid faces, screens and reflective surfaces.</li>
+<li>On the dedicated Linux host, open a terminal in <b>engineering</b> inside the extracted kit. Use its existing isolated camera environment. Check dependencies and help first. If unavailable, stop here and report the missing component.</li>
+</ol>
+<pre>python3 -c 'import depthai, cv2, numpy; print(depthai.__version__)'
+python3 bench/oak_vio_record.py --help
+python3 bench/oak_vio_record.py --out "$HOME/CHN01-B01-A" \
+  --seconds 30 --fps 30 --width 640 --height 400 --imu-hz 400</pre>
+<p class="small">Let the timed recording finish. Use Ctrl+C to end a problematic capture and mark it INCOMPLETE. Leave any partial folder intact. A new attempt needs a different output folder. Look for <code>session.json</code>, <code>frames.jsonl</code>, <code>imu.jsonl</code>, <code>calibration.json</code> and both image folders.</p>
+<h3>B02 &nbsp; / &nbsp; Repeat a short measured loop by hand</h3>
+<p class="small">Only after reviewing B01, use a secured handheld rig with an observer and a clear walking surface. Repeat the command with B02-A as the suffix. Start still for five seconds. Walk slowly along a measured short segment, pause and return to the same mark facing the original direction. Finish still for five seconds. Record distance and turn times. Stop for any trip hazard or entry by others.</p>
+<h3>Review the metadata before doing more</h3>
+<p class="small">Open a fresh FIELD.html. Expand <b>Optional</b> and select only session.json. Check the copied counts, gaps, exposure and temperature. Investigate incomplete output, missing or unequal image counts, sequence jumps, writer errors, throttling or exposure above the request. Report unverified calibration and sensor timing. Counts alone cannot establish synchronization or VIO accuracy.</p>
+<aside class="small">Only the recorder's software checks were run here. This kit has no new physical camera test. Keep images, calibration, raw logs and local paths out of the routine feedback folder.</aside>
+</section>
+<section>
+<h2>Send useful feedback back to the lab</h2>
+<p class="lead">Every case should answer three questions. What did you expect? What happened? Can someone reproduce it?</p>
+<h3>One file per attempt</h3>
+<table><tr><th>Record</th><th>Contents and handling</th></tr>
+<tr><td>Simulation JSON</td><td>Save from START.html after reaching a result. Includes the version, case, site, UTC time, ID, plan, settings, outcome, event times and ideal trace. Include refusals and successes.</td></tr>
+<tr><td>Venue JSON</td><td>Use New venue log. Fill in the environment, hazards, software versions, measurements and notes. List related filenames or IDs. Choose Save venue JSON. Start a fresh form for each visit.</td></tr>
+<tr><td>Simulator request</td><td>Save from ROUTE.html. Pair it with a Desk exercise record. The request carries the reference map and points, without the case ID.</td></tr>
+<tr><td>Optional evidence</td><td>A cropped screen capture showing the reason or a simplified sketch can help. Review every image and file for private details and site restrictions first.</td></tr></table>
+<h3>Example of a useful note</h3>
+<aside>CHN01 / C05-B. Expected HOME after adding the second view. At 0 s I saw REFUSED, Unknown on leg 3. My click was E 4.25, N 0.75. Repeated twice. At E 5, N 0 the same plan reached HOME. Chrome on Linux. No hardware.</aside>
+<h3>Return the batch</h3>
+<ol class="small">
+<li>Check a success and a refusal with <b>Replay JSON</b>. If a replay differs, keep the unedited original and add a separate note with the error. Do not overwrite, rename IDs inside files or discard duplicates that may contain corrections.</li>
+<li>Put reports together in a flat folder named, for example, <code>CHN01_20261225_indoor1</code>. Exclude shipped examples and all raw recordings. Review notes, sketches and coordinates for confidentiality. ZIP the folder.</li>
+<li>Use the team's approved private transfer channel to return the ZIP to the project owner. The owner can attach the archive to this chat or place it in the local workspace and give its path. No page transmits data automatically.</li>
+</ol>
+<p class="fine">If diagnostic replay genuinely needs raw imagery, arrange separate consent, access controls, purpose and retention first. Share only the relevant approved session through a restricted channel.</p>
+</section>
+<section>
+<h2>Resolve common problems</h2>
+<table><tr><th>Symptom</th><th>Actions to try and evidence to keep</th></tr>
+<tr><td>Nothing responds</td><td>Extract again to a new folder. Open START.html locally in a desktop browser. Verify engine.js and app.js are beside it. Record browser version and a cropped screenshot if blank.</td></tr>
+<tr><td>Wrong map appeared</td><td>Check the page title. Survey &amp; return uses synthetic rooms. Request a Gazebo test uses one frozen simulator survey. Only a request from that page is compatible with run_plan.py.</td></tr>
+<tr><td>Partition disabled</td><td>Use Blank room before scanning. Save first. Undo the scan or reset the room. Do not place a partition through H.</td></tr>
+<tr><td>Point rejected</td><td>Read the reason and leg number. Check the entire shaded width, both end caps and the turn. A point may be green while part of the corridor is unknown. Keep the failed case.</td></tr>
+<tr><td>View rejected</td><td>A survey view must begin on an observed green cell. Record the coordinate of the attempted click and the message. The trainer cannot discover a route through an opaque wall.</td></tr>
+<tr><td>Save unavailable</td><td>Press Show result or finish playback. Supply both codes and an expected outcome. Check browser download controls. The filename includes a random ID. Verify it exists on disk.</td></tr>
+<tr><td>Replay error</td><td>Use a simulation report from this release. Venue logs and route requests are separate records. Preserve the original if the version, summary or trace differs. Record the exact error.</td></tr>
+<tr><td>Unexpected motion</td><td>Stop playback, keep a screenshot, reproduce from the same settings and save the result. Flag a false clear, travel on an unchecked path or movement after a stop as high priority.</td></tr>
+<tr><td>Recorder failed</td><td>Keep partial data on the bench. Check free space and the dedicated environment. Leave busy devices alone. Report the sanitized error and whether session.json exists.</td></tr>
+<tr><td>Simulator interrupted</td><td>Keep the run and log as incomplete. Preserve measured pose age and host load. Use a new output directory if repeating. Do not relax the timing guard to obtain a pass.</td></tr></table>
+<aside class="warn">A GPS-free simulation return gives no assurance that GPS return-to-launch will work indoors. The recorded return follows previously checked local points. A real emergency recovery plan remains a separate engineering and pilot decision.</aside>
+</section>
+<section>
+<h2>Close the session and compare builds</h2>
+<p class="lead">Complete this sheet once per batch. Keep separate totals for the browser, the physics simulator and any future bench data.</p>
+<table><tr><th>Record</th><th>Enter the result</th></tr>
+<tr><td>Site / date / kit</td><td>___________________________  /  ____________  /  ______</td></tr>
+<tr><td>Attempts C01–C15</td><td>Expected ______ &nbsp; Different ______ &nbsp; Missing ______</td></tr>
+<tr><td>Replayed originals</td><td>Success ID ______________ &nbsp; Refusal ID ______________</td></tr>
+<tr><td>Site or bench</td><td>Cases _______________ &nbsp; Skipped and why _____________</td></tr>
+<tr><td>Critical issues</td><td>_________________________________________________</td></tr>
+<tr><td>Archive sent / received</td><td>_________________________________________________</td></tr></table>
+<h3>Engineering review after the batch comes back</h3>
+<ol class="small">
+<li>Keep the incoming archive read-only. Check it in a separate folder. Run the included review command on the extracted JSON directory. Identify duplicate IDs, unsupported versions and modified traces. Read the notes even for matching outcomes.</li>
+<li>Reproduce issues on the original revision first. Start with any motion through an unknown cell, missed obstacle, untrustworthy pose, wrong return or false HOME. Distinguish an editor problem from an estimator or controller issue.</li>
+<li>Reserve some unseen rooms for final evaluation. Change one input or parameter per trial. Keep the previous release and run identical cases against both. Include failures and timeouts in totals. Compare stop distance, home error, coverage, missed hazards and unnecessary refusals.</li>
+<li>Return a short case-by-case list to Chennai with IDs, disposition, before and after measurements, unresolved risks and the exact retest steps. Never silently change a reported outcome or its expected label.</li>
+</ol>
+<h3>What remains before a future flight programme</h3>
+<p class="small">A separate engineering release would need verified camera calibration, time alignment, mounting and coordinate transforms, sustained Pi workload tests with other services, repeated independent position references, 3D clearance and braking validation, a landing-site check, tested handling of estimator, battery and link failures, pilot override and venue approval.</p>
+<aside><b>The present release ends with the report.</b> Keep the working tracking installation intact. A successful desktop batch does not enable any aircraft mode.</aside>
+</section>
+</body></html>

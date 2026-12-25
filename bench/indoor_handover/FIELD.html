@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' blob:; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'none'; object-src 'none'">
+<title>Garuda / Venue observations</title>
+<style>
+body{max-width:860px;margin:auto;padding:24px;background:#0a1520;color:#e6eff8;font:16px/1.5 system-ui}div{display:flex;gap:14px;flex-wrap:wrap}label{display:block;flex:1;min-width:190px;margin-top:12px}a,output{color:#6bedd2}input,select,textarea,button{font:inherit;width:100%;padding:10px;box-sizing:border-box;color:#eefaff;background:#142a39;border:1px solid #3d657e;border-radius:6px}button{color:#0a1520;background:#6bedd2;font-weight:700;cursor:pointer;margin:15px 0}p{color:#b3c8d6}h1{margin-bottom:0}textarea{min-height:75px;display:block}strong{color:#ffbe81}
+</style></head>
+<body><a href="START.html">← Route lab</a><h1>Venue &amp; bench log</h1><strong>Observation only · no aircraft connection or flight</strong>
+<p>Start a new record for each room, layout change or sensor run. Use codes only. Exclude names, serial numbers, exact addresses and confidential details. Enter “unknown” where necessary. Saving downloads a file to this computer.</p>
+<details><summary>Optional · read a detached-camera session.json locally</summary>
+<input type="file" accept=".json" id="session"><p id="info"></p></details>
+<form id="field"><div><label>Site code<input name="site" required maxlength="20" placeholder="CHN01"></label><label>Case + attempt<input name="test" required maxlength="20" placeholder="V01-A"></label>
+<label>Setting<select name="context"><option value="DESK">Desk exercise</option><option value="WALK">Walk-through</option><option value="CAMERA">Detached camera</option></select></label>
+<label>Outcome<select name="result"><option>OBSERVED</option><option>BLOCKED</option><option>INCOMPLETE</option></select></label></div>
+<label>Conditions &amp; changes<textarea required name="conditions" maxlength="1500" placeholder="Approximate room size, floor, lighting, texture, moving objects, doors, changes since last visit"></textarea></label>
+<label>Hazards &amp; unobserved areas<textarea required name="hazards" maxlength="1500" placeholder="Glass, mirrors, wires, ceiling, steps, people, blind areas, reason for stopping"></textarea></label>
+<label>System &amp; versions<textarea required name="versions" maxlength="1500" placeholder="PC OS and browser or Pi variant, OS, camera model, software versions, calibration status"></textarea></label>
+<label>Measurements &amp; related report IDs<textarea required name="measurements" maxlength="1500" placeholder="Reference distances in m, return error if measured, duration in s, exposure in µs, sequence gaps, temperature in °C"></textarea></label>
+<label>Observations &amp; next check<textarea required name="notes" maxlength="1500" placeholder="What you expected, what happened and when, repetitions, what would make it easier to use"></textarea></label>
+<button>Save venue JSON</button><output id="message" role="alert"></output></form>
+<script src="engine.js"></script><script src="capture.js"></script><script>
+document.getElementById('session').onchange=async e=>{
+ const f=e.target.files[0],form=document.getElementById('field'),info=document.getElementById('info');
+ if(!f)return;
+ try{
+    if(f.size>200000)throw Error('Metadata only, up to 200 kB');
+    const summary=captureSummary(JSON.parse(await f.text()));
+    const m=form.elements.measurements,added=summary.text+'\n'+m.value;
+    if(added.length>1500)throw Error('Use a fresh form for this session');
+    m.value=added;form.elements.context.value='CAMERA';
+    form.elements.result.value=summary.issues.length?'INCOMPLETE':'OBSERVED';
+    info.textContent='Summary copied to Measurements. Check the outcome and complete all fields.';
+ }catch(err){info.textContent=err.message}
+ e.target.value='';
+};
+document.getElementById('field').onsubmit=e=>{
+ e.preventDefault();let msg=document.getElementById('message');
+ try{const r=RoomLab.report('field',Object.fromEntries(new FormData(e.target)));msg.textContent='Check Downloads for '+RoomLab.download(r)}
+ catch(err){msg.textContent=err.message}
+};
+</script></body></html>

@@ -19,7 +19,14 @@ from room import generate
 from speeds import CASES, trajectory
 
 
-def run(src, live, out, scenario):
+def run(src, live, out, scenario, request=None):
+    if scenario.startswith("survey-"):
+        from survey import TARGETS, validate_request
+
+        if scenario == "survey-plan":
+            validate_request(request)
+        elif scenario not in TARGETS or request is not None:
+            raise ValueError("unknown survey")
     instance = (
         "45"
         if scenario
@@ -219,7 +226,14 @@ def run(src, live, out, scenario):
         wait(2)
         for tries in range(3):
             try:
-                move("walker", trajectory(CASES[scenario], 0) if scenario in CASES else (3.35, 0.0, 0.0))
+                move(
+                    "walker",
+                    (8.0, 0.0, 0.0)
+                    if scenario.startswith("survey-")
+                    else trajectory(CASES[scenario], 0)
+                    if scenario in CASES
+                    else (3.35, 0.0, 0.0),
+                )
                 break
             except RuntimeError as e:
                 print(e)
@@ -258,7 +272,11 @@ def run(src, live, out, scenario):
         from exercise import exercise
 
         try:
-            if booth:
+            if scenario.startswith("survey-"):
+                from survey import fly
+
+                fly(vio, move, px, rx, port, scenario, int(instance) + 1, request)
+            elif booth:
                 trial(vio, move, px, link, port, scenario, modules)
             else:
                 exercise(vio, move, px, rx, port, scenario, int(instance) + 1)

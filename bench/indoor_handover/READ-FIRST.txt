@@ -1,0 +1,22 @@
+GARUDA   /   CHENNAI INDOOR LAB 1.0   /   25 DEC 2026
+
+Extract the entire ZIP to disk. Open Chennai-guide.pdf, then START.html
+in a desktop browser. No installation, aircraft, camera or network needed.
+Keep the existing Pi and the working tracking build unchanged.
+
+  START.html          Run the test cards. Save each JSON before editing.
+  ROUTE.html          Draw a request on the saved Gazebo survey.
+  FIELD.html          Record unfamiliar venues and bench observations.
+  Indoor-review.mp4   Watch the six simulator recordings in under two minutes.
+  examples/           Load any C01-C15 file with Replay JSON in START.html.
+  evidence/           Scored measurements, maps, telemetry and simulator ULogs.
+  engineering/        Optional Linux simulation and detached-camera source.
+  ENGINEERING.md      Reproduction and inbox review instructions.
+  SHA256SUMS          File integrity list, relative to this folder.
+
+Use a separate folder for your own reports. Zip your completed JSON files
+and return them privately to the project owner. Nothing uploads automatically.
+Do not send the demo reports, private video, raw logs or a real floor plan.
+
+This is simulation and documentation for engineering feedback. It does not
+enable real indoor flight, live site mapping or deployment on an aircraft.
