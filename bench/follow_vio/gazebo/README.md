@@ -9,7 +9,7 @@ This is a desktop experiment on the Rathi booth-oak research branch. No launcher
 - The X500 uses no ideal odometry plugin. The runner converts Basalt poses and body velocity into Gazebo odometry messages. PX4 receives them through its simulation bridge with GPS input and fusion disabled. The bridge timestamps receipt. The covariance is assumed. Simulator truth is used for scoring and overlay only.
 - The simulator uses color segmentation, a normalized jersey color vector, left/right blob disparity and the bench search state machine. The synthetic shirt match is a proxy for appearance. It cannot verify production Hailo detection or learned ReID. An initial single detection selects the subject. Approval after a search is a scripted event in positive cases. Multiple matching shirts or a nearby crossing trigger a hold.
 - The barrier survey accumulates stereo disparity over ten starting views and chooses a short three-waypoint bypass using repeated surface hits and evidence beyond the obstacle. It assumes one fixed barrier and an open approach. It cannot certify an unseen path, rotor clearance or dynamic avoidance. The after-flight map uses additional frames for visualization.
-- The combined case masks the moving shirt area in the VIO input while keeping raw images for tracking, and limits forward setpoint lead by the excess measured range. Scenario times start when the walker starts moving. The camera and PX4 logs cover takeoff and landing too.
+- The combined case masks expanded simulated person boxes in the VIO input while keeping raw images for tracking, and limits forward setpoint lead by the excess measured range. Scenario times start when the walker starts moving. The camera and PX4 logs cover takeoff and landing too.
 
 ## Reproduction
 
@@ -32,3 +32,37 @@ Scenario arguments include walk, passive, search, masked, cross, pair, twin, mis
 The scorer converts logged PX4 simulator truth to east, north, up, interpolates at camera timestamps, and aligns translation at the first comparable Basalt pose. It fits neither scale nor yaw. RMS is 3D position error over the overlapping log, including periods at rest. Gap is horizontal distance between the vehicle center and the Gazebo actor. Maximum hold movement is the largest displacement from the first detected loss or hold until recovery or trial end. Movement continues while the aircraft brakes. A fixed setpoint does not guarantee a stationary aircraft.
 
 Review the ULog and event record together. Frame delay is measured in simulation time. On two concurrent test attempts a pose lag exceeded the 180 ms age guard, the exercise aborted, and the runner requested landing. Desktop processing under variable load gives no Pi throughput guarantee. Treat these as individual scenario observations. No flight-readiness, reliability or identity-accuracy claim follows from these runs.
+
+## Walking speed experiments
+
+See [the speed trials](SPEEDS.md) for measurements and limits. These cases run the Gazebo follower in this folder. They do not change the deployed booth bridge. Run sequentially with the same prerequisites listed above. Each directory must be new. Keep incomplete attempts separately if the stale pose guard stops a flight.
+
+```sh
+set -e
+mkdir -p "$OUT"
+set -- slow original raised matched buffer straight50 arc075 arc120 arcfast corner25 corner50 yawfix damped25 damped
+for trial do
+    python3 -B run.py "$PX4" "$LIVE" "$OUT/$trial" "$trial"
+    python3 -B score.py "$OUT/$trial"
+done
+bench="$PWD"
+(
+    cd "$OUT"
+    python3 -B "$bench/speed_score.py" "$@" > speeds.csv
+    python3 -B "$bench/film.py" walking.mp4 slow original raised matched buffer arc075 arc120 arcfast
+    python3 -B "$bench/film.py" corners.mp4 corner25 corner50 yawfix damped25 damped
+    python3 -B "$bench/film.py" final-pair.mp4 straight50 damped
+)
+```
+
+For the independent software-only yaw comparison, run from this directory with the same Python environment.
+
+```sh
+(cd .. && PYTHONPATH=..:../../interfaces python3 -B - <<'PY'
+from demo import circle
+for speed in (.55, .75, 1.2, 1.43, 1.5):
+    for cap in (.25, .35, .4, .5):
+        print(speed, circle(cap, speed))
+PY
+)
+```

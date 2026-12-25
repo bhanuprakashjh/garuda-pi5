@@ -70,3 +70,82 @@ def test_survey_needs_returns_beyond_one_side():
     assert m.detour()[0][1] < 0
     m.hits[(26, -12)] = 3
     assert m.detour() == []
+
+
+def test_mask_uses_each_box_and_clips_edges():
+    from follow import person_boxes
+    from perception import mask_people
+
+    frame = np.zeros((400, 640, 3), np.uint8)
+    frame[80:140, 0:60] = [255, 60, 5]
+    frame[80:140, 440:500] = [5, 50, 255]
+    mono = np.full(frame.shape[:2], 205, np.uint8)
+    mask_people(mono, person_boxes(frame))
+    assert mono[108, 20] == 90 and mono[108, 470] == 90
+    assert mono[108, 280] == 205 and mono[108, -1] == 205
+    assert frame[108, 20, 0] == 255
+
+
+def test_world_speed_matching_and_reset_on_stale_input():
+    from follow import SpeedMatch
+
+    controller = SpeedMatch()
+    axis = np.array([1.0, 0])
+    for t in np.arange(0, 1, 0.064):
+        controller.lead(t, t * 1.2 * axis, axis, 3.0)
+    assert controller.speed == pytest.approx(1.2, abs=0.001)
+    assert controller.lead(2.0, axis, axis, 3.5) == 0
+    assert controller.speed == 0
+    for t in np.arange(2.1, 3, 0.064):
+        controller.lead(t, t * axis, axis, 6 - t)
+    assert controller.speed == pytest.approx(0.0, abs=0.001)
+
+
+def test_yaw_caps_and_matched_paths():
+    from speeds import CASES, trajectory
+
+    for a, b in (
+        ("original", "raised"),
+        ("original", "matched"),
+        ("original", "buffer"),
+        ("arc120", "arcfast"),
+        ("corner25", "corner50"),
+    ):
+        for t in np.arange(0, 12, 0.064):
+            assert trajectory(CASES[a], t) == trajectory(CASES[b], t)
+    for name in ("arc120", "arcfast", "corner25", "corner50"):
+        case = CASES[name]
+        c = Follow(case=case)
+        people = stereo()
+        people[0]["offset"] = 0.45
+        for i in range(10):
+            old = c.command[2]
+            c.update(i * 0.064, np.zeros(3), 0.0, people)
+            assert abs(c.command[2] - old) == pytest.approx(0.064 * case.yaw_cap)
+            assert not c.command[:2].any()
+
+
+def test_damping_accounts_for_pending_heading_across_wrap():
+    from speeds import CASES
+
+    c = Follow(case=CASES["damped"])
+    people = stereo()
+    people[0]["offset"] = -0.13
+    c.command[2] = -np.pi + 0.10
+    c.update(0, np.zeros(3), np.pi - 0.10, people)
+    assert c.command[2] == pytest.approx(-np.pi + 0.10)
+
+
+def test_buffer_reduces_lead_only_when_moving():
+    from follow import SpeedMatch
+
+    axis = np.array([1.0, 0])
+    for speed in (0.0, 1.2):
+        a, b = SpeedMatch(), SpeedMatch()
+        for t in np.arange(0, 1, 0.064):
+            plain = a.lead(t, t * speed * axis, axis, 3.35)
+            buffered = b.lead(t, t * speed * axis, axis, 3.35, buffer=True)
+        if speed:
+            assert 0 < buffered < plain
+        else:
+            assert buffered == pytest.approx(plain)

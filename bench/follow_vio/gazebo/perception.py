@@ -21,6 +21,20 @@ from oak_vio_convert import basalt_calibration
 from trail import transform
 
 
+def mask_people(mono, boxes):
+    """Soft-fill the union of full person boxes on a VIO-only grayscale copy."""
+    height, width = mono.shape
+    weights = np.zeros_like(mono)
+    for x, y, w, h in boxes:
+        if w > 0 and h > 0:
+            weights[max(0, y) : max(0, y + h), max(0, x) : max(0, x + w)] = 255
+    if not np.any(weights):
+        return
+    weights = cv2.GaussianBlur(cv2.resize(weights, (160, 100)), (15, 15), 4)
+    alpha = cv2.resize(weights, (width, height)).astype(np.float32) / 255
+    mono[:] = mono * (1 - alpha) + 90 * alpha
+
+
 def calibration():
     right = np.eye(4)
     right[0, 3] = -BASE
@@ -128,18 +142,10 @@ class Pipeline:
                     images = [np.frombuffer(b, np.uint8).reshape(HEIGHT, WIDTH, 3) for b in cache.pop(t)]
                     grey = [cv2.cvtColor(im, cv2.COLOR_RGB2GRAY) for im in images]
                     if self.mask:
-                        # The fixed-border soft fill suppresses the moving mannequin's
-                        # corners for VIO. Raw frames still go to tracking and recording.
+                        from follow import person_boxes
+
                         for rgb, mono in zip(images, grey):
-                            roi = cv2.inRange(rgb, (190, 0, 0), (255, 120, 80))
-                            x, y, w, h = cv2.boundingRect(roi)
-                            if w * h < 180:
-                                continue
-                            weights = np.zeros((HEIGHT, WIDTH), np.uint8)
-                            weights[max(0, y - h) :, max(0, x - 32) : x + w + 32] = 255
-                            weights = cv2.GaussianBlur(cv2.resize(weights, (160, 100)), (15, 15), 4)
-                            alpha = cv2.resize(weights, (WIDTH, HEIGHT)).astype(np.float32) / 255
-                            mono[:] = mono * (1 - alpha) + 90 * alpha
+                            mask_people(mono, person_boxes(rgb))
                     self.proc.stdin.write(struct.pack("<cqHHB", b"F", t, WIDTH, HEIGHT, 2))
                     for frame in grey:
                         self.proc.stdin.write(frame.tobytes())

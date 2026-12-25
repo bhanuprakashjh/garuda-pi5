@@ -11,8 +11,23 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 from room import WALLS
+from speeds import CASES
 
 TITLE = {
+    "straight50": "1.20 m/s walk   /   Damped yaw + braking room",
+    "yawfix": "1.20 m/s corner   /   Damped yaw, 0.50 rad/s",
+    "damped": "1.20 m/s corner   /   Braking room, 0.50 rad/s",
+    "damped25": "1.20 m/s corner   /   Braking room, 0.25 rad/s",
+    "slow": "0.55 m/s walk   /   Original",
+    "original": "1.20 m/s walk   /   Original",
+    "raised": "1.20 m/s walk   /   Higher limits",
+    "matched": "1.20 m/s walk   /   Speed matching",
+    "buffer": "1.20 m/s walk   /   Extra braking room",
+    "arc075": "0.75 m/s crossing   /   0.25 rad/s",
+    "arc120": "1.20 m/s crossing   /   0.25 rad/s",
+    "arcfast": "1.20 m/s crossing   /   0.50 rad/s",
+    "corner25": "1.20 m/s corner   /   0.25 rad/s",
+    "corner50": "1.20 m/s corner   /   0.50 rad/s",
     "combined": "Barrier bypass and fast exit",
     "active": "Find the walker after a fast exit",
     "passive": "Same exit with heading held",
@@ -106,11 +121,17 @@ def draw(root, rows, i):
     write(996, 542, "●  Walker", 16, ORANGE, True)
     write(1120, 542, "●  Other", 16, ORANGE if key in ("twin", "pair") else BLUE, True)
     write(882, 576, "Paths from simulator ground truth", 15, MUTED)
+    third = ("BASALT HEIGHT", f"{r['pos'][2]:.2f} m")
+    if key in CASES:
+        prev, nxt = rows[max(0, i - 2)], rows[min(len(rows) - 1, i + 2)]
+        delta = np.subtract(nxt["truth"][:2], prev["truth"][:2])
+        speed = np.linalg.norm(delta) / max(0.001, nxt["t"] - prev["t"])
+        third = ("DRONE SPEED", f"{speed:.2f} m/s")
     for j, (name, value) in enumerate(
         [
             ("TRUE GAP", f"{r['actual_gap']:.2f} m"),
             ("STEREO GAP", "—" if r["gap"] is None or r["mode"] == "hold" else f"{r['gap']:.2f} m"),
-            ("BASALT HEIGHT", f"{r['pos'][2]:.2f} m"),
+            third,
         ]
     ):
         write(28 + 182 * j, 634, name, 13, MUTED, True)
@@ -127,6 +148,8 @@ def draw(root, rows, i):
         "bypass": "Passing the barrier using stereo waypoints",
         "hold": "Holding position",
     }.get(r["mode"], r["mode"])
+    if key in CASES and CASES[key].policy == "yaw" and r["mode"] in ("follow", "turn"):
+        note = "Yaw only. Holding position."
     if r["reason"]:
         note += "  /  " + r["reason"]
     write(593, 634, "TRACKING LOG     •     SIMULATED SUBJECTS", 13, MUTED, True)

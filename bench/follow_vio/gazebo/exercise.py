@@ -11,27 +11,33 @@ from pymavlink.dialects.v20 import common as mav
 
 from follow import Follow, observe
 from scenario import choreography
+from speeds import CASES
 
 
 def exercise(vio, move, px, rx, port, scenario, system=44):
     if rx.getsockname()[0] != "127.0.0.1":
         raise ValueError("expected local simulator")
     encoder = mav.MAVLink(None, srcSystem=245, srcComponent=191)
-    c = Follow(scenario != "passive")
+    case = CASES.get(scenario)
+    c = Follow(scenario != "passive" and (not case or case.policy != "yaw"), case=case)
     start = vio.tick * 1.0e-9 + 2.2
     last = 0
-    duration = {
-        "combined": 37,
-        "pair": 11,
-        "masked": 26,
-        "walk": 12,
-        "cross": 11,
-        "barrier": 23,
-        "search": 26,
-        "passive": 26,
-        "twin": 25,
-        "missing": 26,
-    }[scenario]
+    duration = (
+        case.seconds
+        if case
+        else {
+            "combined": 37,
+            "pair": 11,
+            "masked": 26,
+            "walk": 12,
+            "cross": 11,
+            "barrier": 23,
+            "search": 26,
+            "passive": 26,
+            "twin": 25,
+            "missing": 26,
+        }[scenario]
+    )
     active = False
     deadline = time.monotonic() + duration * 3 + 15
     Path("stereo").mkdir()
@@ -67,6 +73,8 @@ def exercise(vio, move, px, rx, port, scenario, system=44):
             )
             before = c.command.copy()
             c.update(t, pos, yaw, people, click=approve)
+            if case and case.policy == "yaw":
+                c.command[:2] = 0.0
             if scenario in ("barrier", "combined"):
                 if route is None:
                     c.command[:2] = before[:2]

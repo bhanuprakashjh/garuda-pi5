@@ -1,0 +1,15 @@
+run,path,walker_mps,cap_rad_s,peak_mps,last_walking_sec_mps,max_gap_m,stop_gap_m,min_gap_m,end_gap_m,peak_yaw_deg_s,peak_error_deg,final_3s_heading_span_deg,final_3s_gap_span_m,first_miss_s,miss_frames,end_mode,peak_vio_cm,gps,vision,offboard,failsafe,landed
+slow,straight,0.55,0.25,0.442,0.43,3.803,3.796,2.555,2.634,2.987,2.01,0.513,0.051,,0,follow,2.779,False,True,True,False,True
+original,straight,1.2,0.25,0.454,0.434,6.245,6.212,2.865,2.865,1.225,1.126,0.084,1.266,,0,follow,3.816,False,True,True,False,True
+raised,straight,1.2,0.25,1.385,1.227,4.75,4.679,1.711,1.931,3.792,2.402,0.572,0.133,,0,follow,3.286,False,True,True,False,True
+matched,straight,1.2,0.25,1.43,1.396,3.979,3.467,2.288,3.048,19.771,7.685,13.126,0.05,,0,follow,5.574,False,True,True,False,True
+buffer,straight,1.2,0.25,1.421,1.29,4.102,3.773,2.647,3.028,14.121,5.567,9.157,0.035,,0,follow,3.676,False,True,True,False,True
+straight50,straight,1.2,0.5,1.422,1.244,4.1,3.817,2.637,2.951,1.5,1.266,0.143,0.088,,0,follow,4.765,False,True,True,False,True
+arc075,arc,0.75,0.25,0.025,0.021,3.025,3.006,3.004,3.01,16.37,11.542,2.156,0.006,,0,follow,3.094,False,True,True,False,True
+arc120,arc,1.2,0.25,0.024,0.011,3.025,3.001,2.996,2.998,17.217,85.324,0.008,0.002,3.996,127,wait,2.431,False,True,True,False,True
+arcfast,arc,1.2,0.5,0.038,0.011,3.024,3.001,2.99,3.01,29.404,18.693,4.211,0.013,,0,follow,2.647,False,True,True,False,True
+corner25,corner,1.2,0.25,1.437,0.09,4.96,4.851,2.625,2.972,20.804,23.024,15.112,0.033,,0,follow,5.002,False,True,True,False,True
+corner50,corner,1.2,0.5,1.471,1.147,3.949,3.507,2.259,2.995,43.484,17.333,31.87,0.009,,0,turn,5.173,False,True,True,False,True
+yawfix,corner,1.2,0.5,1.478,0.73,4.094,4.055,2.476,2.966,25.439,18.629,0.666,0.006,,0,follow,4.951,False,True,True,False,True
+damped25,corner,1.2,0.25,1.429,0.1,5.131,5.028,2.601,2.928,16.333,19.636,1.346,0.007,,0,follow,5.801,False,True,True,False,True
+damped,corner,1.2,0.5,1.452,0.79,4.203,4.14,2.583,2.936,21.757,16.296,1.032,0.05,,0,follow,5.031,False,True,True,False,True

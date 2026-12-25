@@ -16,10 +16,27 @@ import cv2
 from pymavlink.dialects.v20 import common as mav
 
 from room import generate
+from speeds import CASES, trajectory
 
 
 def run(src, live, out, scenario):
-    instance = "45" if scenario in ("barrier", "cross", "walk", "combined") else "43"
+    instance = (
+        "45"
+        if scenario
+        in (
+            "barrier",
+            "cross",
+            "walk",
+            "combined",
+            "matched",
+            "corner25",
+            "corner50",
+            "damped25",
+            "buffer",
+            "slow",
+        )
+        else "43"
+    )
     build = src / "build/px4_sitl_default"
     out.mkdir()
     os.chdir(out)
@@ -115,7 +132,9 @@ def run(src, live, out, scenario):
         sitl = spawn("px4", [build / "bin/px4", "-d", "-i", instance, "-w", out, etc])
         from perception import Pipeline
 
-        vio = Pipeline(node, live, instance, mask=scenario in ("masked", "combined"))
+        vio = Pipeline(
+            node, live, instance, mask=scenario in CASES or scenario in ("masked", "combined")
+        )
         for count in range(40):
             time.sleep(1)
             if "Startup script returned successfully" in Path("px4.log").read_text():
@@ -188,7 +207,7 @@ def run(src, live, out, scenario):
         wait(2)
         for tries in range(3):
             try:
-                move("walker", (3.35, 0.0, 0.0))
+                move("walker", trajectory(CASES[scenario], 0) if scenario in CASES else (3.35, 0.0, 0.0))
                 break
             except RuntimeError as e:
                 print(e)

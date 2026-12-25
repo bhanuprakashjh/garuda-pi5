@@ -2,9 +2,13 @@
 
 import math
 
+from speeds import CASES, trajectory
+
 
 def choreography(scenario, t):
     t = max(0, t)
+    if scenario in CASES:
+        return trajectory(CASES[scenario], t), (7.0, -3.0, 0.0)
     x, y, angle = 3.35 + min(t * 0.55, 3.0), 0.0, 0.0
     extra = (7.0, -3.0, 0.0)
     if scenario in ("search", "masked", "passive", "twin", "missing"):

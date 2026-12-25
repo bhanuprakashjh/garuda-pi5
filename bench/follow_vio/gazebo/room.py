@@ -6,6 +6,8 @@ import shutil
 import cv2
 import numpy as np
 
+from speeds import CASES, trajectory
+
 WIDTH, HEIGHT, FX, BASE = 640, 400, 400.0, 0.075
 HZ = 15.625
 EYE = (0.20, 0.0375, 0.105)
@@ -127,7 +129,9 @@ def generate(src, out, scenario):
         content += panel(name, f"4 1.5 {z}", "14 13 .10", out / "floor.png")
     if scenario in ("barrier", "combined"):
         content += panel("barrier", "2.85 0 0.68", "0.38 1.10 1.36", out / "panel4.png")
-    content += walker("walker", 3.35, 0, ".9 .035 .004")
+    content += walker(
+        "walker", trajectory(CASES[scenario], 0)[0] if scenario in CASES else 3.35, 0, ".9 .035 .004"
+    )
     content += walker("other", 7, -3, ".9 .035 .004" if scenario in ("twin", "pair") else ".005 .06 .8")
     (out / "indoor.sdf").write_text(world.replace("</world>", content + "</world>"))
     return dest
