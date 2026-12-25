@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' blob:; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'none'; object-src 'none'">
+<title>Garuda / Request a simulator route</title>
+<style>
+body{background:#0a1520;color:#e6eff8;font:16px/1.45 system-ui;max-width:1100px;margin:24px auto;padding:0 16px}main{display:grid;grid-template-columns:1.7fr 1fr;gap:18px}a,b,#status{color:#6bedd2}article,section{background:#112536;padding:18px;border:1px solid #30465a;border-radius:12px}h2{margin:0;font-size:19px}p,li{color:#b3c8d6}button{padding:10px 12px;font:inherit;color:#e6eff8;background:#1b3b52;border:1px solid #3a6785;border-radius:7px;cursor:pointer;margin:3px}button:disabled{opacity:.45;cursor:default}#save{background:#6bedd2;color:#102232;font-weight:700}canvas{display:block;width:100%;cursor:crosshair}strong{color:#ffbe81}#stops{min-height:80px}#status{font-weight:600;display:block;margin:20px 0 6px}#coord{float:right;color:#96d8ff}
+@media(max-width:800px){main{display:block}article{margin-bottom:12px}}
+</style></head><body>
+<a href="START.html">← Route lab</a><h1>Request a Gazebo test</h1>
+<main><article><div id="coord">1 m grid</div><h2>Recorded survey · loop-v1</h2><p>North up &nbsp; / &nbsp; <b>Observed</b> &nbsp; <strong>Obstacle</strong> &nbsp; Grey unknown</p>
+<canvas id="room" width="1040" height="880" aria-label="Recorded map in simulation, Home in the middle"></canvas>
+<p>0.20 m cells · Home at (0, 0) · Approximate 0.60 m corridor radius. This view shows the central slice of the initial survey.</p></article>
+<section><h2>Plan a short round trip</h2><p>The example turns south. Clear it to draw your own. Click one or two observed points. The route automatically retraces its steps to Home.</p>
+<div><button id="clear">Clear</button><button id="undo">Undo</button><button id="example">Example</button></div>
+<ol id="stops"></ol><output id="status"></output>
+<button id="save">Save simulator request</button><p id="message"></p>
+<p>Allow at least 0.40 m per leg and at most 4 m outbound. Move a stop with Undo and click again. The saved JSON contains grid coordinates and the format and survey identifiers.</p>
+<strong>Simulation only</strong><p>Send this request with your venue log. The Linux simulator must rescan and may reject it. This page cannot start a flight or certify a real room.</p></section></main>
+<script src="engine.js"></script><script src="measured.js"></script><script src="route.js"></script>
+<script>
+const $=id=>document.getElementById(id),canvas=$('room'),ctx=canvas.getContext('2d');
+let cells=Route.example.slice();
+function cell(p){return [p[0]*20+450,450-p[1]*20]}
+function coords(p){return 'E '+(p[0]/5).toFixed(1)+' m   /   N '+(p[1]/5).toFixed(1)+' m'}
+function paint(){
+ const why=Route.check(cells),points=[[0,0],...cells];
+ $('status').textContent=why||'Clear on saved survey';
+ $('status').style.color=why?'#ffbc82':'#6bedd2';$('message').textContent='';
+ $('save').disabled=!!why;$('undo').disabled=!cells.length;
+ $('stops').replaceChildren(...cells.map(p=>{let li=document.createElement('li');li.textContent=coords(p);return li}));
+ for(let i=0;i<52;i++)for(let j=0;j<44;j++){
+   ctx.fillStyle=['#253649','#1b615b','#f2a961'][measured[62-j][18+i]];
+   ctx.fillRect(i*20,j*20,20,20);
+ }
+ ctx.fillStyle='#ffffff30';for(let i=50;i<1040;i+=100){ctx.fillRect(i,0,1,880);ctx.fillRect(0,i,1040,1)}
+ ctx.beginPath();ctx.moveTo(...cell([0,0]));for(const p of cells)ctx.lineTo(...cell(p));
+ ctx.lineCap=ctx.lineJoin='round';ctx.strokeStyle='#e6faff30';ctx.lineWidth=120;ctx.stroke();
+ ctx.strokeStyle=why?'#ff8286':'#a6d0ff';ctx.lineWidth=7;ctx.stroke();
+ points.forEach((p,i)=>{
+   const [x,y]=cell(p);ctx.beginPath();ctx.arc(x,y,21,0,7);ctx.fillStyle=i?'#a6d0ff':'#72efd7';ctx.fill();
+   ctx.fillStyle='#102232';ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='bold 24px system-ui';ctx.fillText(i||'H',x,y);
+ });
+}
+function picked(e){const b=canvas.getBoundingClientRect();return [Math.floor((e.clientX-b.left)*52/b.width)-22,22-Math.floor((e.clientY-b.top)*44/b.height)]}
+canvas.onmousemove=e=>$('coord').textContent=coords(picked(e));
+canvas.onclick=e=>{if(cells.length===2){$('message').textContent='Use Clear or Undo to edit these two stops.';return}cells.push(picked(e));paint()};
+$('undo').onclick=()=>{cells.pop();paint()};$('clear').onclick=()=>{cells=[];paint()};$('example').onclick=()=>{cells=Route.example.slice();paint()};
+$('save').onclick=()=>{const r=Route.request(cells);const name=RoomLab.download(r,"SITL_ROUTE_"+Date.now()+".json");$('message').textContent='Check Downloads for '+name};
+paint();
+</script></body></html>

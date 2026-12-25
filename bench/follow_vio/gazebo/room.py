@@ -96,6 +96,21 @@ def walker(name, x, y, color):
     return f'<model name="{name}"><static>true</static><pose>{x} {y} 0 0 0 0</pose><link name="person">{"".join(shapes)}</link></model>'
 
 
+def survey_walls(scenario):
+    # World builder and after-flight scoring only. Never supplied to the planner.
+    walls = [
+        (-3.6, -3.8, 5.3, -3.7),
+        (-3.6, 3.7, 5.3, 3.8),
+        (-3.6, -3.8, -3.5, 3.8),
+        (5.2, -3.8, 5.3, 3.8),
+        (-2.2, 1.9, -0.9, 2.2),
+        (3.0, -2.2, 3.4, -1.5),
+    ]
+    if scenario == "survey-wall":
+        walls.append((1.65, -1.2, 1.85, 1.1))
+    return walls
+
+
 def generate(src, out, scenario):
     models = src / "Tools/simulation/gz/models"
     dest = out / "models"
@@ -115,12 +130,13 @@ def generate(src, out, scenario):
     world = world.replace("0.4 0.4 0.4 1", "0.87 0.87 0.87 1").replace(
         "<real_time_factor>1.0",
         "<real_time_factor>0.80"
-        if scenario in ("cross", "missing", "masked", "combined")
+        if scenario.startswith("survey-") or scenario in ("cross", "missing", "masked", "combined")
         else "<real_time_factor>1.25",
     )
     world = world[: world.index('<model name="ground_plane">')] + world[world.index("<light name=") :]
     content = ""
-    for i, (x, y, u, v) in enumerate(WALLS):
+    layout = survey_walls(scenario) if scenario.startswith("survey-") else WALLS
+    for i, (x, y, u, v) in enumerate(layout):
         file = out / f"panel{i}.png"
         texture(file, "wall", max(u - x, v - y), 3.8, i + 1)
         content += panel(f"wall{i}", f"{(x + u) / 2} {(y + v) / 2} 1.9", f"{u - x} {v - y} 3.8", file)
@@ -130,7 +146,14 @@ def generate(src, out, scenario):
     if scenario in ("barrier", "combined"):
         content += panel("barrier", "2.85 0 0.68", "0.38 1.10 1.36", out / "panel4.png")
     content += walker(
-        "walker", trajectory(CASES[scenario], 0)[0] if scenario in CASES else 3.35, 0, ".9 .035 .004"
+        "walker",
+        8.0
+        if scenario.startswith("survey-")
+        else trajectory(CASES[scenario], 0)[0]
+        if scenario in CASES
+        else 3.35,
+        0,
+        ".9 .035 .004",
     )
     content += walker("other", 7, -3, ".9 .035 .004" if scenario in ("twin", "pair") else ".005 .06 .8")
     (out / "indoor.sdf").write_text(world.replace("</world>", content + "</world>"))
