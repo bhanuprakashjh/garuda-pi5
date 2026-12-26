@@ -18,12 +18,39 @@ EXPECTED = {
     "survey-wall": "occupied",
     "survey-change": "occupied",
     "survey-unknown": "unknown",
+    "survey-stall": "home",
+    "survey-outage": "landed early",
 }
+
+
+def outage(path, report):
+    """The pose stays away: the mission must end by itself, on the way out, and land."""
+    why = (path / "aborted.txt").read_text() if (path / "aborted.txt").exists() else ""
+    rows = records(path / "mission.jsonl")
+    report = {**summarize(path), **report}
+    far = max(float(np.linalg.norm(r["pos"][:2])) for r in rows)
+    checks = {
+        "ended_by_the_gate": "pose interrupted too long" in why,
+        "held_first": sum(r["holding"] for r in rows) > 10,
+        "landed": report["landed"],
+        "no_gps": not report["fused_gps"],
+        "short_of_goal": 0.7 < far < 1.8,
+    }
+    report.update(
+        outcome="landed early" if checks["ended_by_the_gate"] else "other",
+        why=why,
+        accepted=all(checks.values()),
+        checks={k: bool(v) for k, v in checks.items()},
+        max_from_home_m=far,
+    )
+    return report
 
 
 def evaluate(path):
     scenario = (path / "scenario.txt").read_text()
     report = {"scenario": scenario, "accepted": False, "expected": EXPECTED[scenario]}
+    if scenario == "survey-outage":
+        return outage(path, report)
     if not (path / "complete.txt").exists() or (path / "aborted.txt").exists():
         report.update(outcome="incomplete")
         return report
@@ -76,7 +103,16 @@ def evaluate(path):
         "observed": int((coverage == 1).sum()) > 0,
         "stopping": excursion < 0.55,
     }
-    if scenario in ("survey-loop", "survey-plan"):
+    paused = np.array([r.get("holding", False) for r in rows])
+    edges = np.flatnonzero(np.diff(paused.astype(int), prepend=0) == 1)
+    drift = 0.0
+    for i in edges:
+        j = i + int(np.argmin(np.append(paused[i:], False)))
+        drift = max(drift, float(np.linalg.norm(xy[i:j] - xy[i], axis=1).max()))
+    report.update(pose_holds=len(edges), hold_drift_m=drift)
+    if scenario == "survey-stall":
+        checks.update(two_holds=len(edges) == 2, stayed_put=drift < 0.35)
+    if scenario in ("survey-loop", "survey-plan", "survey-stall"):
         checks.update(
             all_points=max(close) < 0.25,
             returned=distances[-1] < 0.25 and end < 0.3,

@@ -7,6 +7,7 @@ import struct
 import subprocess as sp
 import sys
 import threading
+import time
 from contextlib import ExitStack
 from pathlib import Path
 
@@ -95,6 +96,7 @@ class Pipeline:
         self.frame = None
         self.counts = [0, 0, 0, 0, 0]
         self.tick = 0
+        self.blocked = 0
         self.data = queue.Queue()
         self.record = self.files.enter_context(open("states.jsonl", "w", buffering=1))  # noqa: SIM115 - ExitStack owns the stream
         self.log = self.files.enter_context(open("pipeline.log", "w", buffering=1))  # noqa: SIM115 - ExitStack owns the stream
@@ -162,8 +164,14 @@ class Pipeline:
         self.proc.stdin.write(b"E")
         self.proc.stdin.close()
 
+    def delay(self, seconds):
+        """Fault injection: every pose of the coming seconds arrives late, as from a busy solver."""
+        self.blocked = self.tick + round(seconds * 1e9)
+
     def outputs(self):
         for line in self.proc.stdout:
+            while self.on and self.tick < self.blocked:
+                time.sleep(0.002)
             if not line.startswith(b'{"type":"state"'):
                 self.log.write(line.decode(errors="replace"))
                 continue

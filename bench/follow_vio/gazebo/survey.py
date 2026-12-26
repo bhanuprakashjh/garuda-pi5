@@ -18,6 +18,16 @@ TARGETS = {
     "survey-change": [(2.6, 0.0)],
     "survey-stale": [(2.6, 0.0)],
     "survey-unknown": [(2.4, 0.0)],
+    "survey-stall": [(2.4, 0.0), (2.4, 1.4)],
+    "survey-outage": [(2.4, 0.0)],
+}
+# Injected solver delays: (when it may start, seconds without a pose).
+DELAYS = {
+    "survey-stall": [
+        (lambda t, phase, home: phase == "scan" and t > 6, 0.45),
+        (lambda t, phase, home: phase == "out" and home > 0.8, 0.45),
+    ],
+    "survey-outage": [(lambda t, phase, home: phase == "out" and home > 0.8, 2.5)],
 }
 
 
@@ -27,6 +37,57 @@ def stale(now, stamp):
 
 def wrap(a):
     return math.remainder(a, 2 * math.pi)
+
+
+def scan_heading(work):
+    """One turn at 0.46 rad/s by the mission's own clock, which a pause can hold below zero."""
+    return min(2 * math.pi, max(0.0, work * 0.46))
+
+
+class PoseGate:
+    """Rides out a short interruption of the pose estimate. The solver sometimes answers late and
+    catches up by itself; until the pose has been fresh for SETTLE seconds the mission holds. It
+    ends, as for any other fault, when the pose stays away, drops out again and again, or comes
+    back farther away than the vehicle can have moved."""
+
+    LATE, TOTAL, SETTLE, REPEATS = 1.0, 2.0, 0.5, 3
+    SPEED, TURN = 0.5, 0.5  # m/s and rad/s, just above what the mission commands
+
+    def __init__(self):
+        self.ok = self.t = self.since = self.late = self.fresh = None
+        self.spot = None  # where to hold: the last good position before the interruption
+        self.count, self.paused = 0, 0.0
+
+    def check(self, t, old, pos, yaw):
+        """True: go on. False: hold here. Raises when the interruption is not a short one."""
+        dt = 0.0 if self.t is None else t - self.t
+        self.t = t
+        if self.since is not None and t - self.since > self.TOTAL:
+            raise ValueError(("pose interrupted too long", t, t - self.since))
+        if old:
+            if self.ok is None:
+                raise ValueError("no pose yet")
+            if self.since is None:
+                self.since, self.count, self.spot = t, self.count + 1, self.ok[1]
+                if self.count > self.REPEATS:
+                    raise ValueError(("pose interrupted too often", t, self.count))
+            self.late, self.fresh = self.late if self.late is not None else t, None
+            if t - self.late > self.LATE:
+                raise ValueError(("pose interrupted too long", t, t - self.since))
+        elif self.since is not None:
+            if self.fresh is None:
+                self.late, self.fresh = None, t
+                then, where, heading = self.ok
+                moved, turned = np.linalg.norm(pos - where), abs(wrap(yaw - heading))
+                if moved > 0.15 + self.SPEED * (t - then) or turned > 0.10 + self.TURN * (t - then):
+                    raise ValueError(("pose came back elsewhere", t, moved, turned))
+            if t - self.fresh >= self.SETTLE:
+                self.since = None
+        if not old:
+            self.ok = (t, np.array(pos), yaw)
+        if self.since is not None:
+            self.paused += dt
+        return self.since is None
 
 
 class Evidence:
@@ -147,6 +208,8 @@ def fly(vio, move, px, rx, port, scenario, system, request=None):
     phase_t = 0.0
     reason = ""
     aligned = None
+    gate = PoseGate()
+    delays = list(DELAYS.get(scenario, []))
     deadline = time.monotonic() + 230
     with open("mission.jsonl", "w", buffering=1) as f:
         while True:
@@ -161,22 +224,28 @@ def fly(vio, move, px, rx, port, scenario, system, request=None):
             last = n
             ts, pos, yaw = vio.latest
             consumer_ts = ts
-            if stale(n, ts) or not 1.0 < pos[2] < 1.72:
-                raise ValueError(("pose stale or height invalid", t, n - ts, pos))
+            if not 1.0 < pos[2] < 1.72:
+                raise ValueError(("height invalid", t, pos))
+            holding = not gate.check(t, stale(n, ts), pos, yaw)
+            work = t - gate.paused  # the mission's own clock
+            if holding:
+                aligned = None
+                if phase in ("align", "out", "return"):
+                    cmd = gate.spot[:2].copy()
+            if delays and delays[0][0](t, phase, np.linalg.norm(pos[:2])):
+                vio.delay(delays.pop(0)[1])
             previous = phase
             frame += 1
             if phase == "prepare" and t >= 0:
                 phase = "scan"
-            if phase == "scan":
-                angle = min(2 * math.pi, t * 0.46)
-            if frame % 3 == 0 and phase not in ("prepare", "stop", "home"):
-                state = vio.state
-                if stale(n, state["t_ns"]):
-                    raise ValueError("mapping pose age")
+            if phase == "scan" and not holding:
+                angle = scan_heading(work)
+            state = vio.state
+            if frame % 3 == 0 and phase not in ("prepare", "stop", "home") and not stale(n, state["t_ns"]):
                 points = sensor.project(images, [], state)
                 if survey.add(np.asarray(state["p"][:2]), points) >= 4:
                     last_read = t
-            if phase == "scan" and t > 15.5 and abs(wrap(yaw)) < 0.08:
+            if phase == "scan" and not holding and work > 15.5 and abs(wrap(yaw)) < 0.08:
                 if scenario == "survey-unknown":
                     # Simulate a blind strip across the first leg at 1.2 m.
                     survey.clear[46, :] = 0
@@ -187,7 +256,7 @@ def fly(vio, move, px, rx, port, scenario, system, request=None):
                     if reason:
                         phase = "stop"
                         break
-            if phase in ("align", "out", "return"):
+            if phase in ("align", "out", "return") and not holding:
                 a, b = plan[target - 1], plan[target]
                 desired = math.atan2(*(b - a)[::-1])
                 angle += float(np.clip(wrap(desired - angle), -0.5 * dt, 0.5 * dt))
@@ -234,7 +303,7 @@ def fly(vio, move, px, rx, port, scenario, system, request=None):
             if phase != previous:
                 phase_t = t
                 print(round(t, 2), phase, target, reason, pos, yaw, flush=True)
-            if t > 74 and phase not in ("home", "stop"):
+            if work > 74 and phase not in ("home", "stop"):
                 raise TimeoutError("route timeout")
             packet = enc.set_position_target_local_ned_encode(
                 int(n // 10**6),
@@ -270,6 +339,7 @@ def fly(vio, move, px, rx, port, scenario, system, request=None):
                         "yaw": yaw,
                         "cmd": [*cmd, angle],
                         "phase": phase,
+                        "holding": holding,
                         "reason": reason,
                         "target": target,
                         "depth_t": last_read,

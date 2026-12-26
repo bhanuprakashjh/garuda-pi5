@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 sys.path[:0] = [str(d) for d in Path(__file__).resolve().parents[:2]]
-from survey import LIMIT, Evidence, stale, validate_request
+from survey import LIMIT, Evidence, PoseGate, scan_heading, stale, validate_request
 
 
 def test_repeated_views_and_conservative_free_rays():
@@ -88,3 +88,94 @@ def test_survey_checks_config_before_starting_simulator(monkeypatch, tmp_path):
     monkeypatch.setattr(run, "__file__", str(tmp_path / "gazebo" / "run.py"))
     with pytest.raises(FileNotFoundError, match="simulation_config.json"):
         run.run(tmp_path, tmp_path, tmp_path, "survey-loop")
+
+
+# ---- a short interruption of the pose estimate -----------------------------------------------------
+STEP = 0.064
+HERE = np.array([1.0, 0.0, 1.35])
+
+
+def feed(gate, t, seconds, old, pos=HERE, yaw=0.0):
+    """Frames for some time. Returns (time, how many of them allowed the mission to go on)."""
+    going = 0
+    for _ in range(round(seconds / STEP)):
+        t += STEP
+        going += gate.check(t, old, pos, yaw)
+    return t, going
+
+
+def test_a_late_solver_answer_pauses_the_mission_and_then_it_goes_on():
+    gate = PoseGate()
+    t, going = feed(gate, 0.0, 2.0, False)
+    assert going == 31
+    t, going = feed(gate, t, 0.45, True)
+    assert going == 0
+    t, going = feed(gate, t, 0.45, False, HERE + [0.08, 0.0, 0.0])
+    assert going == 0                                         # fresh again, not yet for half a second
+    t, going = feed(gate, t, 1.0, False, HERE + [0.08, 0.0, 0.0])
+    assert going >= 14 and gate.count == 1
+    assert 0.9 < gate.paused < 1.1                            # the mission clock leaves this time out
+
+
+def test_an_estimate_that_stays_away_ends_the_mission():
+    gate = PoseGate()
+    t, _ = feed(gate, 0.0, 1.0, False)
+    t, _ = feed(gate, t, 0.9, True)
+    with pytest.raises(ValueError, match="too long"):
+        feed(gate, t, 0.3, True)
+
+
+def test_an_estimate_that_keeps_dropping_out_ends_the_mission():
+    gate = PoseGate()
+    t, _ = feed(gate, 0.0, 1.0, False)
+    with pytest.raises(ValueError, match="too long"):         # never fresh for half a second
+        for _ in range(20):
+            t, _ = feed(gate, t, 0.2, True)
+            t, _ = feed(gate, t, 0.2, False)
+    gate = PoseGate()
+    t, _ = feed(gate, 0.0, 1.0, False)
+    with pytest.raises(ValueError, match="too often"):
+        for _ in range(4):
+            t, _ = feed(gate, t, 0.3, True)
+            t, _ = feed(gate, t, 2.0, False)
+
+
+@pytest.mark.parametrize(
+    "pos,yaw",
+    [(HERE + [0.4, 0.0, 0.0], 0.0), (HERE + [0.0, 0.0, 0.4], 0.0), (HERE, 0.3), (HERE, -0.3)],
+)
+def test_an_estimate_that_comes_back_somewhere_else_ends_the_mission(pos, yaw):
+    gate = PoseGate()
+    t, _ = feed(gate, 0.0, 1.0, False)
+    t, _ = feed(gate, t, 0.3, True)
+    with pytest.raises(ValueError, match="elsewhere"):
+        feed(gate, t, 0.1, False, pos, yaw)
+
+
+def test_heading_continuity_works_across_the_half_turn():
+    gate = PoseGate()
+    t, _ = feed(gate, 0.0, 1.0, False, yaw=np.pi - 0.02)
+    t, _ = feed(gate, t, 0.3, True, yaw=np.pi - 0.02)
+    t, going = feed(gate, t, 1.0, False, yaw=-np.pi + 0.02)
+    assert going > 0
+
+
+def test_no_flight_starts_on_a_pose_that_is_already_late():
+    with pytest.raises(ValueError, match="no pose"):
+        PoseGate().check(0.0, True, HERE, 0.0)
+
+
+def test_the_mission_holds_one_point_and_does_not_follow_its_own_drift():
+    gate = PoseGate()
+    t, _ = feed(gate, 0.0, 1.0, False)
+    t, _ = feed(gate, t, 0.4, True)
+    assert gate.spot == pytest.approx(HERE)
+    for i in range(4):  # still rolling out while the pose settles
+        t, going = feed(gate, t, STEP, False, HERE + [0.05 * (i + 1), 0.0, 0.0])
+        assert going == 0 and gate.spot == pytest.approx(HERE)
+
+
+def test_a_pause_before_the_scan_never_turns_the_vehicle_backwards():
+    assert scan_heading(-1.0) == scan_heading(0.0) == 0.0
+    assert scan_heading(2.0) == pytest.approx(0.92)
+    assert scan_heading(60.0) == pytest.approx(2 * np.pi)

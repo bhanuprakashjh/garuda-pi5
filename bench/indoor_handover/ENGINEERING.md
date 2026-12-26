@@ -54,7 +54,7 @@ set -e
 export OPENBLAS_NUM_THREADS=1
 RUNS=$(mktemp -d)
 python3 -B -c 'import gz.transport13, gz.msgs10, cv2, numpy, pymavlink, pyulog'
-for name in loop wall unknown change stale
+for name in loop wall unknown change stale stall outage
 do
   python3 -B run.py "$PX4" "$LIVE" "$RUNS/$name" "survey-$name"
   python3 -B survey_score.py "$RUNS/$name"
@@ -70,7 +70,9 @@ For a new editor request use a new output directory and substitute its JSON for 
 
 The simulated X500 has 640 × 400 stereo at 15.625 Hz, a 75 mm baseline, and a 250 Hz IMU. Basalt provides odometry to PX4 and the survey. The planner starts over on every run. It assumes a clear start zone, turns in hover and projects stereo disparity in a horizontal height band from 0.77 to 1.68 m. It accumulates 0.20 m cells. At least six points in a cell are needed for a frame vote. Three occupied votes override free-space evidence. Three ray observations are needed for free space, ending short of a hit. Unknown cells block a route. The map stores north in increasing rows and east in increasing columns, origin index 40. A 3-cell radius and samples spaced at most 0.08 m check the path, including end caps. The vehicle faces each leg, advances position targets at up to 0.48 m/s and checks again as it moves. That rate limits target motion, not measured vehicle speed. Observations can persist for this short run and there is no general expiry or obstacle prediction.
 
-The example loop travels to (2.4, 0) then (2.4, 1.4) m. The editor example travels to (1.8, 0) then (1.8, -1.2) m. Both reverse their points. The unknown test deliberately deletes the clear votes at east 1.2 m before validation. The change case inserts a visual actor at east 1.05 m after reaching the far point. The stale trial offsets one mission-consumer timestamp by 350 ms while keeping the underlying pose and the PX4 feed current. It exercises a timing decision only. Real estimator failure is untested. The mission code never reads simulator truth. The world builder controls the actor and the independent scorer reads truth later.
+The example loop travels to (2.4, 0) then (2.4, 1.4) m. The editor example travels to (1.8, 0) then (1.8, -1.2) m. Both reverse their points. The unknown test deliberately deletes the clear votes at east 1.2 m before validation. The change case inserts a visual actor at east 1.05 m after reaching the far point. The stale trial offsets one mission-consumer timestamp by 350 ms while keeping the underlying pose and the PX4 feed current. It exercises a timing decision only. Real estimator failure is untested.
+
+The solver sometimes answers late and catches up by itself. When the pose is older than 180 ms the mission now holds its last good position and heading, and goes on after the pose has been fresh for 0.5 s. It ends and lands, as it did before for any late pose, when the pose stays away for 1 s, is not steady again within 2 s, drops out a fourth time, or comes back farther away than the vehicle can have moved. The stall trial delays the solver output by 0.45 s during the scan and again on the way out, for PX4 as well as for the mission. The outage trial delays it by 2.5 s and must end in an early landing. The mission code never reads simulator truth. The world builder controls the actor and the independent scorer reads truth later.
 
 ## Optional camera data after a separate approved transfer
 
