@@ -44,7 +44,8 @@ def observed(s, now):
     who, reid = stats.get("identity") or {}, stats.get("reid") or {}
     seen = {t.get("id") for t in tracks if t.get("label") == "person" and not t.get("coasting")}
     return dict(recv=now, seq=frame["seq"], epoch=frame["epoch"], age_ms=s.get("age_ms"), instance=stats.get("instance"),
-                capture_ns=frame.get("capture_host_ns"), done=stats.get("inferences"), crops=reid.get("crops"), reid_ms=reid.get("ms"),
+                capture_ns=frame.get("capture_host_ns"), done=stats.get("inferences"), publication=stats.get("publication"),
+                crops=reid.get("crops"), reid_ms=reid.get("ms"),
                 person=bool(seen), selected=bool(who.get("confirmed")), target=who.get("target"),
                 target_seen=who.get("target") is not None and who["target"] in seen, asks=bool(who.get("needs_operator")))
 
@@ -101,6 +102,8 @@ def follow(rows):
     frames, runs, losses, longest, followed = distinct(rows), {}, 0, None, 0
     start = previous = None                             # last frame that showed the person; the frame before
     run = 0                                             # misses since then
+    skipped = 0
+    serial_ok = bool(frames) and all(type(r.get("publication")) is int for r in frames)
 
     def taken(r):
         return r["capture_ns"] / 1e6 if num(r.get("capture_ns")) is not None else r["recv"] * 1000 - r["age_ms"]
@@ -113,9 +116,20 @@ def follow(rows):
                 longest = max(longest or 0., taken(end) - taken(start))
         run = 0
     for r in frames:
-        if previous is not None and any(r.get(k) != previous.get(k) for k in ("instance", "epoch", "target")):
-            close(previous)
-            start = previous = None
+        if previous is not None:
+            changed = any(r.get(k) != previous.get(k) for k in ("instance", "epoch"))
+            gap = False
+            if changed:
+                serial_ok = False  # Cannot infer continuity across a restart.
+            elif serial_ok:
+                delta = r["publication"] - previous["publication"]
+                if delta <= 0:
+                    serial_ok = False
+                gap = delta != 1
+                skipped += max(0, delta - 1)
+            if changed or gap or r.get("target") != previous.get("target"):
+                close(previous)
+                start = previous = None
         if r.get("target") is None or r.get("asks"):
             if previous is not None and previous.get("target") is not None and not previous.get("asks"):
                 losses += 1
@@ -133,7 +147,8 @@ def follow(rows):
         close(previous)
     missed = sum(int(k) * n for k, n in runs.items())
     ages = [r["age_ms"] for r in frames]
-    return dict(followed=followed, missed=missed, missed_pct=100 * missed / followed if followed else None,
+    return dict(monitor_skipped=skipped if serial_ok else None,
+                followed=followed, missed=missed, missed_pct=100 * missed / followed if followed else None,
                 misses_in_a_row=runs, longest_missed_ms=longest, losses=losses,
                 result_age_ms=dict(median=pct(ages, .5), p95=pct(ages, .95), max=max(ages) if ages else None))
 

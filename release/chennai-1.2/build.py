@@ -53,6 +53,15 @@ def bench_camera(source, version):
         f'"stats": {{"bench_kit": "{version}", "bench_crops": REID_BENCH_CROPS,\n'
         '                          "timing": _progress.snapshot(),',
     )
+    if version == "CHN-1.2":
+        # Count results inside the same locked snapshot as the track, not camera
+        # captures (which can legitimately skip) or the later timing counters.
+        replace(
+            "            _state.update(stereo=stereo, onboard=onboard)",
+            '            _state["publication"] = _state.get("publication", 0) + 1\n'
+            "            _state.update(stereo=stereo, onboard=onboard)",
+        )
+        replace('"inferences": _stats["inferences"],', '"publication": s.get("publication"), "inferences": _stats["inferences"],')
     start = source.find('            elif u.path == "/api/transmit":')
     end = source.find("            elif u.path ==", start + 10)
     require(0 < start < end and "_transmit.ask(" in source[start:end], "The transmit request moved. Review it.")

@@ -171,3 +171,15 @@ def test_the_state_of_the_selected_person_is_read_from_the_published_result():
     s["tracks"][0]["coasting"] = False
     assert m.observed(s, 2.)["target_seen"] is True
     assert m.observed(dict(frame=dict(seq=1, epoch="e:0")), 1.)["target"] is None
+
+
+def test_skipped_result_separates_runs_even_if_both_observed_frames_missed():
+    rows = [held(2, publication=1), held(4, seen=False, publication=2),
+            held(8, seen=False, publication=4), held(10, publication=5)]
+    assert m.follow(rows)["monitor_skipped"] == 1
+    assert m.follow(rows)["misses_in_a_row"] == {"1": 2}
+    assert m.follow([rows[0], dict(rows[1], epoch="new")])["monitor_skipped"] is None
+    assert m.follow([rows[0], dict(rows[1], instance="new")])["monitor_skipped"] is None
+    assert m.follow(rows[:2])["monitor_skipped"] == 0  # captures can skip
+    assert m.follow([held(1), held(2)])["monitor_skipped"] is None
+    assert m.follow([held(1, publication=2), held(2, publication=2)])["monitor_skipped"] is None

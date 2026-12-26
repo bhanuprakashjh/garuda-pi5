@@ -23,7 +23,7 @@ session = module("session")
 GOOD = dict(
     seconds=180, reid_ms=30.0, memory_free_min_mb=3000,
     observed=dict(duration_s=178.0, with_person=2600, with_selection=2580, four_crops=2600,
-                  follow=dict(followed=2600, missed=26, missed_pct=1.0, misses_in_a_row={"1": 22, "2": 2}, longest_missed_ms=210.0,
+                  follow=dict(monitor_skipped=0, followed=2600, missed=26, missed_pct=1.0, misses_in_a_row={"1": 22, "2": 2}, longest_missed_ms=210.0,
                               losses=0, result_age_ms=dict(median=95.0, p95=120.0, max=180.0))),
     frame_gaps=dict(frames=2700, restarts=0, median_ms=66.0, p95_ms=80.0, max_ms=140.0, over_300_ms=0),
     soak=dict(process_instances_seen=1, sample_errors=0, processed_fps=dict(value=15.0), state_age_ms=dict(p95=150.0),
@@ -43,6 +43,22 @@ def flags(label="3A", **edits):
             d = d[k]
         d[last] = value
     return session.extract(label, r)["review"]
+
+
+def test_monitor_losses_and_short_selection_do_not_report_a_clean_miss_rate():
+    for skipped in (None, 1, 270):
+        r = copy.deepcopy(GOOD)
+        r["observed"]["follow"]["monitor_skipped"] = skipped
+        a = session.extract("1A", r)
+        assert "incomplete_event_stream" in a["review"]
+        for k in ("missed_pct", "double_misses", "longest_missed_ms", "result_p95_ms", "losses"):
+            assert a["metrics"][k] is None
+    r = copy.deepcopy(GOOD)
+    r["observed"]["follow"]["followed"] = 1
+    a = session.extract("1A", r)
+    assert "partial_target_coverage" in a["review"]
+    assert a["metrics"]["missed_pct"] is None
+    assert a["metrics"]["result_p95_ms"] == 120.
 
 
 def test_a_good_run_of_each_case_raises_no_flag():
@@ -96,10 +112,12 @@ def test_the_csi_camera_is_reported_by_the_name_the_detector_uses(tmp_path, monk
 build = module("build")
 
 
-def test_the_bench_camera_is_the_checkout_with_three_reviewed_changes():
+def test_the_bench_camera_is_the_checkout_with_reviewed_changes():
     source = (ROOT / "hosts/pi5/garuda_mono.py").read_text()
     kit = build.bench_camera(source, "CHN-1.2")
     assert '"bench_kit": "CHN-1.2"' in kit and "/home/garuda/garuda-sdk-deploy/hosts/pi5" not in kit
+    assert '_state["publication"] = _state.get("publication", 0) + 1' in kit
+    assert '"publication": s.get("publication")' in kit
     refusal = kit[kit.index('u.path == "/api/transmit"'):][:200]
     assert "409" in refusal and "bench only" in refusal and "_transmit.ask(" not in kit
     # The same rules applied to the source of 1.1 give the file that was reviewed and published.
@@ -129,7 +147,8 @@ def test_the_pages_name_one_version_and_the_table_reads_what_the_tool_writes():
     used = set(re.findall(r"\bm\.([a-z0-9_]+)", page))
     assert {"missed_pct", "double_misses", "losses", "result_p95_ms"} <= used <= set(metrics)
     bench = (KIT / "BENCH.html").read_text()
-    for flag in ("warm_start", "vio_stopped_by_heat", "vio_program_failed", "person_often_out_of_view", "selection_lost", "partial_four_crop_load"):
+    for flag in ("warm_start", "vio_stopped_by_heat", "vio_program_failed", "person_often_out_of_view", "selection_lost", "partial_four_crop_load",
+                 "partial_target_coverage", "incomplete_event_stream"):
         assert flag.replace("_", " ") in bench, flag
 
 

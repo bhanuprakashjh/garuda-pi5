@@ -266,6 +266,8 @@ def extract(label, result):
     )
     flag(not o.get("with_selection"), "no_confirmed_selection")
     flag(f.get("losses"), "selection_lost")
+    flag((f.get("followed") or 0) < .9 * g["frames"], "partial_target_coverage")
+    flag(f.get("monitor_skipped") != 0, "incomplete_event_stream")
     # A frame without anybody in it has nothing to crop: compare with the frames that show a person.
     person = o.get("with_person") or 0
     flag(person < 0.9 * g["frames"], "person_often_out_of_view")
@@ -313,6 +315,7 @@ def extract(label, result):
         vio_dropped=counts.get("frames_dropped_by_runner"),
         vio_p95_ms=(v.get("delay_ms") or {}).get("p95"),
         vio_s=v.get("wall_s"),
+        monitor_skipped=f.get("monitor_skipped"),
         followed=f.get("followed"),
         missed_pct=f.get("missed_pct"),
         double_misses=sum(n for k, n in (f.get("misses_in_a_row") or {}).items() if int(k) > 1),
@@ -328,6 +331,12 @@ def extract(label, result):
         ),
         "missing_metrics",
     )
+    if f.get("monitor_skipped") != 0 or "partial_target_coverage" in flags:
+        # These values would describe a biased subset or imply continuity we cannot prove.
+        for name in ("missed_pct", "double_misses", "longest_missed_ms", "losses"):
+            metrics[name] = None
+    if f.get("monitor_skipped") != 0:
+        metrics["result_p50_ms"] = metrics["result_p95_ms"] = None
     flag((num(metrics["age_p95_ms"]) or 0) > 400, "result_age")
     return dict(case=label, metrics={k: num(x) for k, x in metrics.items()}, review=flags)
 

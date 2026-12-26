@@ -1,30 +1,31 @@
 # Chennai evaluation 1.2
 
-A local build for the desktop and an already provisioned lab Pi. It replaces 1.1 for new measurements. Use START-HERE.html, and BENCH.html for the Pi tests. Do not mix summaries of 1.1 and 1.2 in one table.
+Use this kit for new bench measurements. Keep the installed aircraft software and yaw settings unchanged. Extract the entire named ZIP on the laptop. Start with `START-HERE.html`. Follow `BENCH.html` for the Pi. Keep earlier test folders and summaries separate.
 
-| Component | Source | Changed since 1.1 |
-|---|---|---|
-| Desktop | The published 1.1 ZIP, itself from a38dfac | No |
-| Pi | The commit in Pi/REVISION.txt | Camera page, person selection, follow rules, load logger |
-| Pi/VIO | 65d276a, as in 1.1 | No |
-| Session tool and pages | release/chennai-1.2 | Yes |
+| Component | Version and scope |
+|---|---|
+| Desktop | The 1.1 laptop exercises, survey, route editor, film and six recorded examples from a38dfac are unchanged. |
+| Pi | See Pi/REVISION.txt for the source commit. The builder uses the bundled tracker, adds the kit identifier and a result counter, and disables transmission. There is no bridge or flight launcher in the kit. |
+| Pi/VIO | The replay subset remains at 65d276a. |
+| Test tools | New session collector and offline results viewer for 1.2. |
+| Research source | The newer Gazebo yaw, position interruption and camera outage experiments are in the tagged source. Download the two new films separately from the release page. |
 
-## Fixed since 1.1
+## Changes for the operator
 
-- **A click could be shown as accepted although it was refused.** This happened for the first click, on a person the camera had only highlighted by itself. The page now says CLICK NOT ACCEPTED.
-- **A run did not start at 60 °C or above**, which some benches reach with the camera alone. The limit is now 75 °C. Runs that start above 60 °C are marked.
-- **The reason for an early end of the VIO replay was missing.** Heat and program errors are now separate flags.
-- **The CSI camera was reported as "unknown".** It is now "csi (cm3)".
-- **The four-crop warning came on almost every run.** It now compares with the frames that show a person.
+- A click on a missed person is refused immediately. Check the visible box and click again. The page no longer accepts that click on a later frame or reports a refused first click as successful.
+- The confirmation question can stay visible through a brief miss of up to 0.2 seconds. After a loss the operator still has to confirm. A similar person inheriting a track number during a very short crossing can still be followed. Watch the box.
+- The camera picture comes before the settings. The page highlights the correct next step.
+- The follower can compute a yaw-only continuation for up to 150 ms after the last visible command. It requests zero forward speed during the miss. The research bridge checks the remaining time again on use. The packaged camera only displays computed output.
 
-## New
+## Changes for the bench
 
-- The camera keeps the last turn command through one or two frames in which the detector missed the person, for at most 150 ms after the last command that saw them. In this kit the command is only computed and shown.
-- The question who to follow no longer blinks when a frame misses the person. The picture comes before the settings.
-- Every run reports how often the detector missed the selected person, how often twice or more in a row, the longest miss, losses, and the age of each result. The simulations assumed 10% misses and 100 ms. **These two numbers from a real camera are what we need most.**
+- Starts are allowed below 75 °C. A warm start above 60 °C is marked. The report distinguishes a VIO heat stop from a program error. It identifies the CSI camera and checks the four-crop load against frames containing a person.
+- The collector measures individual and consecutive misses, time between sightings, loss of selection and result age. Keep one consenting participant visible during timed measurements.
+- The monitor checks a counter for each new detector result. A camera can skip captures before inference. A gap in the result counter indicates a different problem. If continuity is unknown or broken, the exported summary withholds miss, loss and first-delivery age statistics. Below 90% target coverage, it withholds miss and loss statistics. Keep the flagged attempt and repeat with a fresh ID. This cannot recover missing data or detect omissions outside the observed interval.
+- Use the two JSON summaries together on the start page. Send feedback privately as described in FEEDBACK.md.
 
-## Limits
+## What the Pi measurements cover
 
-This kit cannot fly. The camera refuses the request to send commands, and no bridge or sender is included. No Pi, real camera or aircraft was used to check it. The checks used simulated frames and stand-ins for the camera, the Hailo accelerator and the VIO program on a PC. The monitor can miss results between two updates. Four crops of one person measure load, not the quality of recognition in a crowd.
+An earlier 1.2 build (8556394) ran on a Pi 5 with Hailo-10H. YOLO26m and OSNet processed generated images while Basalt replayed a separate OAK recording. Four repeats of one crop measure computational load. That setup cannot establish identity accuracy, live depth, simultaneous camera sharing, network delay or physical flight performance. An initial run stopped on heat. The repeat completed after cooling.
 
-Keep operator notes and venue information private, as described in FEEDBACK.md.
+The final recorder and simulator scoring updates were checked on the desktop against synthetic events and recorded logs. Repeat the documented bench procedure on the provisioned Pi. The published kit and the engineering notes are at [Chennai 1.2 on GitHub](https://github.com/bhanuprakashjh/garuda-pi5/releases/tag/v2026.12.26-chennai-bench.2).

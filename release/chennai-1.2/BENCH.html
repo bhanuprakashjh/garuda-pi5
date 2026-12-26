@@ -12,6 +12,8 @@ table{border-collapse:collapse;width:100%;font-size:.93em}header p{margin-bottom
 @media(max-width:640px){body{padding:6px}section,header{padding:16px}th,td{padding:5px}}
 @page{size:A4;margin:14mm}@media print{body{padding:0;background:white;font-size:10.5pt}header,section{padding:0;margin:0;background:white;color:#193547}header{display:none}section{break-after:page}section:last-of-type{break-after:auto}h2{font-size:18pt}h3{font-size:12pt}pre,code{font-size:9pt}pre,aside{padding:8px;color:#122838;background:#eff5f7}tr,pre,aside{break-inside:avoid}small:before{content:'GARUDA 1.2   /   BENCH ONLY    •    '}}
 @media print{section:last-of-type{line-height:1.35}section:last-of-type th,section:last-of-type td{padding:6px}section:last-of-type h3{margin:10px 0}}
+.print-path{display:none}
+@media print{a{display:none}.print-path{display:inline}section:nth-of-type(4){line-height:1.38}}
 </style></head>
 <body><header><a href="START-HERE.html">← Chennai kit 1.2</a><h1>Pi 5 bench procedure</h1>
 <p>Plan for 27 minutes of timed runs plus setup, cooldown and a separate VIO build if needed. Print this page for the bench. Follow the sections in order.</p></header>
@@ -78,7 +80,11 @@ systemctl is-active garuda-mono garuda-oak garuda-oak-preview</pre>
 python3 session.py collect pi "$HOME/Pi-summary.json"</pre>
 <p>Copy only Pi-summary.json back to the laptop. On the laptop, if the network probe ran, use the command below. Both collectors read the current user's <code>garuda-results-1.2</code> folder in their home directory. For later sessions use unused attempt letters and a new summary filename. Summaries include earlier saved attempts in this folder.</p>
 <pre>python3 Pi/session.py collect laptop Laptop-summary.json</pre>
-<p>Open <a href="START-HERE.html">Start Here</a> and select both files together. Look at the table and open the JSON in a text editor for per-case CPU, free memory, selection counts, temperatures, VIO states and timing. Use the <a href="Desktop/FIELD.html">venue log</a> for hardware details and observations. Include a list of incomplete or skipped runs.</p>
+<p>Open <a href="START-HERE.html">Start Here</a><code class="print-path">START-HERE.html</code> and select both files together. Look at the table and open the JSON in a text editor for per-case CPU, free memory, selection counts, temperatures, VIO states and timing. Use the <a href="Desktop/FIELD.html">venue log</a><code class="print-path">Desktop/FIELD.html</code> for hardware details and observations. Include a list of incomplete or skipped runs.</p>
+<aside>Keep a copy of each attempt before changing anything. Record the original job ID and the next ID in FEEDBACK.md. If a service cannot be restored, report the exact step and keep the bench isolated.</aside>
+</section>
+<section><small>05 &nbsp; / &nbsp; REVIEW THE RESULTS</small><h2>Check each attempt before returning it</h2>
+<p>Compare like workloads under similar starting conditions. A blank measurement is unknown. Keep failed attempts in the batch, even if the retry passes.</p>
 <table><tr><th>Flag or symptom</th><th>Interpretation</th></tr>
 <tr><td>Missed frames, missed twice in a row, longest miss</td><td>How often the detector did not find the selected person although they stood in the picture. These numbers only count if the person really stayed in view. Two misses in a row matter most in groups 2 and 3, where the camera then checks who came back before it follows again.</td></tr>
 <tr><td>Result age</td><td>Time from taking the picture to the finished result, for every new result. The simulations assumed 100 ms.</td></tr>
@@ -87,7 +93,7 @@ python3 session.py collect pi "$HOME/Pi-summary.json"</pre>
 <tr><td>partial four crop load</td><td>Fewer than nine in ten frames with a person had all four crops. The load was lower than intended.</td></tr>
 <tr><td>warm start</td><td>The Pi was between 60 and 75 °C at the start. The run counts.</td></tr>
 <tr><td>vio stopped by heat, vio program failed</td><td>The replay ended itself at 80 °C or was stopped at 83 °C, or it stopped with an error. Improve the cooling and repeat, or report the error text. The load after that moment was the camera alone.</td></tr>
-<tr><td>Partial or missing data</td><td>Repeat under a fresh ID. Zero observed gaps during an outage has no useful meaning.</td></tr>
+<tr><td>incomplete event stream, partial target coverage</td><td>Missing results or a target in under 90% of frames can hide misses. Keep the attempt. Repeat with a fresh ID. A dash is unavailable.</td></tr>
 <tr><td>Capture gap or restart</td><td>A gap above 300 ms can require a new selection. Check the event sequence. Monitor sampling may also miss frames.</td></tr>
 <tr><td>Power, heat or stale result</td><td>Investigate any throttle flag, unknown power data or high result age. Keep unsuccessful runs in the return.</td></tr>
 <tr><td>ReID or VIO missing</td><td>Check the selected subject, four-crop count, replay length and the local error log. No full-load conclusion is possible from an incomplete replay.</td></tr>

@@ -35,6 +35,7 @@ td,th{border-bottom:1px solid #305369;text-align:left;padding:9px 11px;white-spa
 <label>Choose report files<input type="file" id="pick" multiple accept=".json"></label></div>
 <p>Choose the Pi and laptop JSON summaries together. Files stay local. The table flags issues for review. Use <a href="Desktop/START.html">Replay JSON</a> for individual browser cases.</p>
 <p id="status" role="status"></p><div class="scroll" id="results"></div>
+<p class="muted">If a row says incomplete event stream, the monitor missed results or could not verify continuity. Partial target coverage means the operator had a target for less than 90% of frames. Keep that attempt and repeat it before using the miss rate. A dash means unavailable.</p>
 <p class="muted">The Pi measures processed frames, capture gaps, how often the detector missed the selected person and how old each result was. The laptop estimates click timing from data arrival and network round trips. A clean report does not establish real indoor flight readiness.</p>
 </section>
 <section><small>04 &nbsp; / &nbsp; Private handover</small><h2>Return one results ZIP</h2>
