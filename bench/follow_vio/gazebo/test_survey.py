@@ -251,3 +251,31 @@ def test_steady_flight_with_an_occasional_lost_frame_is_not_disturbed():
     t, pos, _ = cruise(gate, 0.0, 200, HERE)
     cruise(PoseGate(), 0.0, 200, HERE, step=0.128)
     assert gate.count == 0
+
+
+@pytest.mark.parametrize("hold,drift,alarm,checks", [
+    (True, .32, 4.6, (True, True, True)),
+    (False, .56, 4.6, (False, False, True)),
+    (True, .32, 3.2, (True, True, False)),
+    (True, .56, 4.6, (True, False, True)),
+])
+def test_camera_outage_scored_after_last_frame(hold, drift, alarm, checks):
+    from types import SimpleNamespace
+    pytest.importorskip("pyulog")
+    from survey_score import dark_evidence
+
+    def dataset(times, **fields):
+        return SimpleNamespace(data=dict(timestamp=np.array(times) * 1e6 + 2e6, **fields))
+
+    point = .82 if hold else 1.31
+    tables = {
+        "vehicle_land_detected": dataset([-1, 4.4, 6.4], landed=[0, 1, 1]),
+        "vehicle_status": dataset([-1, alarm, 6.4], failsafe=[0, 1, 0]),
+        "vehicle_local_position_groundtruth": dataset(
+            [-1, 0, .8, 6.4], x=[0] * 4, y=[.5, .82, .82 + drift, .82]),
+        "trajectory_setpoint": dataset(
+            [-.1, .28, .5, .7, .91], **{"position[0]": [0] * 5, "position[1]": [1.31] + [point] * 4}),
+    }
+    measures, result = dark_evidence(SimpleNamespace(get_dataset=tables.get), dict(n=2e9, pos=[.82, 0, 1.35]))
+    assert measures["camera_stop_drift_m"] == pytest.approx(drift)
+    assert tuple(result[k] for k in ("held_first", "stayed_put", "no_airborne_failsafe")) == checks

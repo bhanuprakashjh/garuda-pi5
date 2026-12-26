@@ -24,6 +24,55 @@ EXPECTED = {
 }
 
 
+def dark_evidence(log, last):
+    """Once mission.jsonl ends, use PX4 logs to check the hold and peak displacement."""
+    zero = last["n"] / 1000.0  # ns to PX4 us
+
+    def data(name):
+        d = log.get_dataset(name).data
+        t = (np.asarray(d["timestamp"], dtype=float) - zero) / 1e6
+        if not t.size or np.any(np.diff(t) < 0) or t[0] > 0:
+            raise ValueError("missing log coverage at camera stop: " + name)
+        return t, d
+
+    t, d = data("vehicle_land_detected")
+    landed = np.asarray(d["landed"], dtype=bool)
+    after = t[(t > 0) & landed]
+    if landed[t <= 0][-1] or not len(after):
+        raise ValueError("camera stop must start airborne and end on the ground")
+    touchdown = float(after[0])
+
+    t, d = data("vehicle_status")
+    if t[-1] < touchdown:
+        raise ValueError("missing vehicle status through touchdown")
+    failsafe = np.asarray(d["failsafe"], dtype=bool)
+    first = t[(t >= 0) & failsafe]
+    airborne = bool(np.any(failsafe[t < touchdown]))
+
+    t, d = data("vehicle_local_position_groundtruth")
+    if t[-1] < touchdown:
+        raise ValueError("missing simulator truth through touchdown")
+    times = np.r_[0., t[(t > 0.) & (t < touchdown)], touchdown]
+    xy = np.column_stack([np.interp(times, t, d[k]) for k in ("y", "x")])
+    if not np.isfinite(xy).all():
+        raise ValueError("invalid simulator truth")
+    drift = float(np.linalg.norm(xy - xy[0], axis=1).max())
+
+    # PX4 logs setpoints at lower rate than the controller sends them. Compare in map XY.
+    t, d = data("trajectory_setpoint")
+    inside = (t >= .18) & (t < min(1., touchdown))
+    targets = np.column_stack([d["position[1]"], d["position[0]"]])[inside]
+    residual = np.linalg.norm(targets - np.asarray(last["pos"][:2]), axis=1)
+    matched = np.flatnonzero(residual <= .02)
+    first_hold = float(t[inside][matched[0]]) if len(matched) else None
+    held = (len(matched) >= 2 and first_hold <= .5 and
+            bool(np.all(residual[matched[0]:] <= .02)) and t[inside][matched[-1]] >= .7)
+    metrics = dict(camera_stop_drift_m=drift, camera_stop_max_home_m=float(np.linalg.norm(xy, axis=1).max()),
+                   logged_hold_s=first_hold, touchdown_s=touchdown,
+                   first_failsafe_s=float(first[0]) if len(first) else None)
+    return metrics, dict(held_first=bool(held), stayed_put=drift < .35, no_airborne_failsafe=not airborne)
+
+
 def outage(path, report):
     """The pose or the pictures stay away: the mission must end by itself, on the way out, and land."""
     why = (path / "aborted.txt").read_text() if (path / "aborted.txt").exists() else ""
@@ -31,9 +80,17 @@ def outage(path, report):
     dark = report["scenario"] == "survey-dark"  # without frames the mission has nothing to log
     report = {**summarize(path), **report}
     far = max(float(np.linalg.norm(r["pos"][:2])) for r in rows)
+    if dark:
+        log = ULog(str(next(path.rglob("*.ulg"))), message_name_filter_list=[
+            "vehicle_land_detected", "vehicle_status", "vehicle_local_position_groundtruth", "trajectory_setpoint"])
+        measurements, hold_checks = dark_evidence(log, rows[-1])
+        report.update(measurements)
+        far = max(far, report["camera_stop_max_home_m"])
+    else:
+        hold_checks = {"held_first": sum(r["holding"] for r in rows) > 10}
     checks = {
         "ended_by_the_gate": ("no camera frames" if dark else "pose interrupted too long") in why,
-        "held_first": dark or sum(r["holding"] for r in rows) > 10,
+        **hold_checks,
         "landed": report["landed"],
         "no_gps": not report["fused_gps"],
         "short_of_goal": 0.7 < far < 1.8,

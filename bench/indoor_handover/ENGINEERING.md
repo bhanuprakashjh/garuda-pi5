@@ -88,3 +88,9 @@ python3 -B bench/oak_vio_replay.py "$DATASET" "$REPLAY" --bin-dir "$BASALT_BIN" 
 ```
 
 The optional mapper requires its own validation. Record frame pairing, time offset, exposure, lost tracks, known-length error and final displacement at the same physical mark. Do not infer timing accuracy from matching counts. This release has no verified physical-map import or aircraft output.
+
+## Scoring a camera outage on the research branch
+
+For `survey-dark`, the last camera row supplies the reference time and the last accepted XY position. The scorer follows the PX4 log past that frame through touchdown. It checks the logged hold target, horizontal displacement from the stop point and any airborne failsafe. Missing ground truth or landing evidence prevents a pass. This check needs the original simulator topics, including `trajectory_setpoint`. It does not change the controller.
+
+For this fixture, a logged hold must be within 2 cm of the reference by 0.5 s. The logged targets must stay there through at least 0.7 s in the first second. Peak simulated horizontal displacement must stay under 35 cm. These are criteria for comparing recorded simulations. They do not establish a stopping distance for an aircraft. See the [recorded trials and reproduction notes](../../release/chennai-1.2/verification/README.md).
