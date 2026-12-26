@@ -81,6 +81,11 @@ test('without re-ID a missed frame does not hide that somebody else matches or t
   play(g,3000,1,seq=>snap(seq,[person(9),person(10)]));play(g,3050,1,seq=>snap(seq,[gone]));
   assert.equal(returnHints(snap(9001,[gone]),g).proposal,null);
 });
+test('without re-ID the question ends when somebody who looks different carries the number',()=>{
+  const f=following(null);play(f,1000,40,seq=>snap(seq,[person(9)]));play(f,3000,1,seq=>snap(seq,[person(9,{coasting:true})]));
+  const other=person(9,{appearance:look(20)});play(f,3050,1,seq=>snap(seq,[other]));
+  assert.equal(returnHints(snap(9002,[other]),f).proposal,null);
+});
 test('automatic mode never moves to a person who is missed in this frame',()=>{
   const f=following(null),auto={recovery:'auto'};let was=null;
   for(let i=0;i<60&&f.id===7;i++){was=i%3===2;play(f,1000+i*50,1,seq=>snap(seq,[person(9,{coasting:was})],null,auto));}
@@ -169,32 +174,25 @@ test('a raised hand cannot choose the person a vehicle follows; the page asks fo
 
 // ---- a click on a person the detector missed in the frame shown ------------------------------------
 const missedAt=(seq,id,over={})=>{const s=aboard(seq,[id],over);s.tracks[0].coasting=true;return s;};
-function clicked(lastSeen,at){                                                            // person 9 seen until lastSeen, missed since
-  const y=new TargetSync();y.note(aboard(10,[9]),lastSeen);y.note(missedAt(11,9),at);y.forget(missedAt(11,9),9,at);return y;}
-test('a click in a missed frame is sent with the next frame that shows the person',()=>{
-  const y=clicked(0,60);
-  assert.equal(y.next(missedAt(11,9),9,70),null);assert.equal(clickStatus(y.status(missedAt(11,9),9,70),9),null);
-  assert.equal(y.next(missedAt(12,9),9,130),null);
-  const r=y.next(aboard(13,[9]),9,200);assert.equal(r.id,9);assert.equal(r.clickSeq,13);
-  y.done(r.token,true,220);assert.equal(y.status(aboard(14,[9],{lock:{id:9}}),9,260),'synced');
+test('a click in a missed frame is refused at once and never passed on to whoever carries the number next',()=>{
+  for(const mount of ['vehicle','fixed']){
+    const on=s=>{s.stats.capabilities.mount=mount;return s;},y=new TargetSync();
+    y.note(on(aboard(10,[9])),0);y.forget(on(missedAt(11,9)),9);
+    assert.match(clickStatus(y.status(on(missedAt(11,9)),9,60),9).text,/CLICK NOT ACCEPTED/,mount);
+    for(let t=66;t<2000;t+=66)assert.equal(y.next(on(aboard(12+t,[9])),9,t),null,mount);     // same number, perhaps somebody else
+    y.forget(on(aboard(90,[9])),9);const r=y.next(on(aboard(90,[9])),9,2100);
+    assert.equal(r.id,9);if(mount==='vehicle')assert.equal(r.clickSeq,90);                   // a click on somebody visible counts
+  }
 });
-test('a click in a missed frame is refused visibly when the person does not come back at once',()=>{
-  const y=clicked(0,60);
-  for(let t=70;t<=300;t+=33)y.next(missedAt(12,9),9,t);
-  assert.notEqual(y.status(missedAt(12,9),9,300),'cancelled');
-  assert.equal(y.next(missedAt(15,9),9,310),null);
-  assert.match(clickStatus(y.status(missedAt(15,9),9,310),9).text,/CLICK NOT ACCEPTED/);     // nobody has to return first
-  assert.equal(y.next(aboard(16,[9]),9,340),null);                                         // and whoever returns is not selected
+test('a click in a missed frame on the person already followed neither sends nor reports anything',()=>{
+  const y=new TargetSync(),lock={lock:{id:9}};y.forget(missedAt(11,9,lock),9);
+  assert.equal(y.next(missedAt(11,9,lock),9,60),null);assert.equal(y.next(aboard(12,[9],lock),9,120),null);
+  assert.equal(clickStatus(y.status(aboard(12,[9],lock),9,130),9),null);
 });
-test('a click on an old empty box is refused at once',()=>{
-  for(const y of [clicked(0,900),(()=>{const z=new TargetSync();z.forget(missedAt(11,9),9,60);return z;})()]){
-    assert.equal(y.next(aboard(12,[9]),9,910),null);assert.equal(y.status(aboard(12,[9]),9,910),'cancelled');}
-});
-test('what was seen before a camera or detector restart does not count',()=>{
-  const y=new TargetSync(),s=missedAt(11,9);y.note(aboard(10,[9]),0);s.frame.epoch='cam:1';y.note(s,50);y.forget(s,9,60);
-  const back=aboard(12,[9]);back.frame.epoch='cam:1';
-  assert.equal(y.next(back,9,100),null);assert.equal(y.status(back,9,100),'cancelled');
-  y.note(back,100);assert.equal(y.recent(back,9,200),true);                                // but what is seen after it does
+test('how recently somebody was seen is forgotten with a camera or detector restart',()=>{
+  const y=new TargetSync(),s=missedAt(11,9);y.note(aboard(10,[9]),0);assert.equal(y.recent(s,9,300),true);assert.equal(y.recent(s,9,301),false);
+  s.frame.epoch='cam:1';y.note(s,50);assert.equal(y.recent(s,9,60),false);
+  const back=aboard(12,[9]);back.frame.epoch='cam:1';y.note(back,100);assert.equal(y.recent(back,9,200),true);
 });
 test('the box under the pointer is found whether or not that frame saw the person',()=>{
   const at=(tracks,x,y,recent=[])=>personAt({tracks},x,y,id=>recent.includes(id));
@@ -206,12 +204,12 @@ test('the box under the pointer is found whether or not that frame saw the perso
   assert.equal(at([hidden],120,200),2);                                                    // which still gets an answer
   assert.equal(at([{...small,label:'chair'}],120,200),null);
 });
-test('the page passes a click on a missed box on instead of dropping it',()=>{
+test('the page answers a click on a missed box instead of dropping it',()=>{
   const src=fs.readFileSync(path.join(__dirname,'app.js'),'utf8'),cut=(a,b)=>{const i=src.indexOf(a);assert.ok(i>0,a);return src.slice(i,src.indexOf(b,i));};
   const got=[],ctx={S:missedAt(11,9),F:{select:id=>got.push(['select',id])},trail:[],targetTrail:[],hadHold:false,journey:{select(){}},
-    targetSync:{forget:(s,id,now)=>got.push(['forget',s.frame.seq,id,now])},performance:{now:()=>60}};
+    targetSync:{forget:(s,id)=>got.push(['forget',s.frame.seq,id])},performance:{now:()=>60}};
   vm.runInNewContext(cut('function select(id){','// Tell the camera which')+';select(9);select(4);',ctx);
-  assert.deepEqual(got,[['select',9],['forget',11,9,60]]);
+  assert.deepEqual(got,[['select',9],['forget',11,9]]);
   assert.match(src,/targetSync\.note\(S,/);assert.match(src,/Garuda\.personAt\(S,x,y,/);
 });
 

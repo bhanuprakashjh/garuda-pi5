@@ -32,7 +32,7 @@ function select(id){
   if(!S)return;const t=S.tracks.find(t=>t.id===id&&t.label==='person');if(!t)return;
   F.select(id,performance.now());trail=[];targetTrail=[];journey.select();
   // An explicit selection here always (re)asserts this display's target on the camera.
-  targetSync.forget(S,id,performance.now());
+  targetSync.forget(S,id);
 }
 // Tell the camera which track this display follows, by exact track ID (policy and bookkeeping:
 // Garuda.TargetSync). A click by position could land on an overlapping box, so it is used only

@@ -476,9 +476,9 @@ class LiveDisplay{
 //  * If the camera's selection later moves elsewhere (another display selected someone), this
 //    display does NOT take it back by itself - two displays would otherwise fight. It reports
 //    'displaced' and the operator selects here again to retake (forget() then re-asserts).
-//  * A click on a vehicle's camera picture is about the person seen then. If the detector missed
-//    them in exactly that frame, the click waits for the next frame that shows them, at most
-//    goneMs after they were last seen (the same short gap following itself survives).
+//  * A click is about the person seen in the frame shown. If the detector missed them in exactly
+//    that frame there was nobody to click on: the click is refused at once, visibly, and never
+//    kept for the next frame, where somebody else may carry the same number.
 // One request at a time; a reply that never arrives is abandoned after timeoutMs; a reply to
 // an abandoned or superseded request confirms nothing.
 class TargetSync{
@@ -490,14 +490,13 @@ class TargetSync{
     for(const t of s?.tracks||[])if(t.label==='person'&&!t.coasting)this.seen.set(t.id,now);
   }
   recent(s,id,now){return this.run===this.key(s,null)&&now-this.seen.get(id)<=this.goneMs;}
-  forget(s,id,now){
+  forget(s,id){
     this.acked=null;this.gone=null;this.cancelled=null;
     // Bind every attempt to the frame at the operator click, even if the first send
     // happens on a later animation tick. A delayed response cannot confirm a new click.
     this.pending=null;
     this.click=s?.stats?.capabilities?.mount==='vehicle'?{key:this.key(s,id),seq:s.frame?.seq}:null;
-    if(this.click&&s.tracks?.find(t=>t.id===id)?.coasting)
-      this.click.until=this.recent(s,id,now)?this.seen.get(id)+this.goneMs:-Infinity;
+    if(s?.tracks?.find(t=>t.id===id)?.coasting)this.cancelled=this.key(s,id);
   }
   // A request to send now ({token,id,instance,epoch,track}), or null.
   next(s,id,now){
@@ -514,12 +513,6 @@ class TargetSync{
     // The first of two quick clicks was taken: the refusal of the second is over, and must not
     // come back as the explanation of a later loss.
     if(this.cancelled===key&&this.following(s,id)){this.cancelled=null;this.acked={key,t:now};return null;}
-    const track=(s.tracks||[]).find(t=>t.id===id&&!t.coasting&&t.label==='person');
-    if(this.click?.until!==undefined&&this.click.key===key){
-      if(now>this.click.until){this.cancelled=key;return null;}
-      if(!track)return null;
-      this.click={key,seq:s.frame.seq};
-    }
     if(vehicle||this.click){
       if(!vehicle||this.click?.key!==key||!Number.isSafeInteger(this.click.seq)){
         this.cancelled=key;return null;
@@ -527,6 +520,7 @@ class TargetSync{
     }
     // A click is about the person seen then. Once they have been out of view, whoever carries the
     // number next needs a new click: the old request is dropped instead of delivered late.
+    const track=(s.tracks||[]).find(t=>t.id===id&&!t.coasting&&t.label==='person');
     if(!track){if(this.gone?.key!==key)this.gone={key,t:now};return null;}
     if(this.gone?.key===key&&now-this.gone.t>this.goneMs)this.cancelled=key;
     this.gone=null;
