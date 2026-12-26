@@ -22,6 +22,29 @@ The small final span in the first row means the bridge held heading after losing
 - The guarded BoothYaw controller reproduced all 1,806 logged ticks, including pre-stream, within 1e-6 for position, yaw and yaw rate, with matching state and send flags. This replays decoded controller inputs. It does not exercise packet freshness or failure injection. Those guards have separate offline tests.
 - Desktop results leave the combined Pi detector, ReID, stereo and VIO load unmeasured. The current booth checkout has no onboard live VIO process connected to the detector. A single-person near/far identity recording is available. Labelled, consented crowd crossings and dropout recordings are still needed.
 
+## Missed detections, late results and a frozen camera
+
+26 December 2026 · Seven more desktop trials · [Raw measurements](fault-results.csv)
+
+The simulated detector misses the person in 10% of the frames, chosen at random with a fixed seed. "Old" is the bridge and follower code of dd504a0, "new" is the code of this checkout. Both fly the same misses and the identity rules of this checkout without re-ID. Nobody clicks after a loss, so a person who has left the picture stays lost.
+
+| Trial | Walk (m/s) | Limit (rad/s) | Code | Bridge ticks without a command | Peak bearing error | Left the picture |
+|---|---:|---:|---|---:|---:|---|
+| miss25old | 0.7 | 0.25 | old | 19.4% | 57.0° | at 9.3 s |
+| miss25 | 0.7 | 0.25 | new | 0.5% | 13.7° | no |
+| miss40old | 1.2 | 0.40 | old | 51.2% | 107.7° | at 3.3 s |
+| miss40 | 1.2 | 0.40 | new | 0.0% | 22.0° | no |
+| late40, also 10% of the results 150 ms late | 1.2 | 0.40 | new | 1.7% | 23.3° | no |
+
+In two more trials the camera delivers nothing for 1.5 s while the person walks. The time runs from the last command that saw the person to the first bridge tick without a command.
+
+| The last frame before the freeze | Turn ends after | Limit that applies |
+|---|---:|---|
+| misses the person | 156 ms | 150 ms after that command, plus up to one 50 ms tick |
+| shows the person | 348 ms | 400 ms after the picture was taken, which is 100 ms earlier here |
+
+In both, the person is out of the picture when the camera returns and the vehicle does not turn again. That is intended: a loss needs a new click. These are single flights per condition. Real miss rates, delays and re-ID are not represented.
+
 ## Reproduce
 
 Use the [Gazebo setup](README.md) with an absolute, fresh OUT directory and a checkout containing dd504a0. Run from this folder.
@@ -41,4 +64,15 @@ bench="$PWD"
     python3 -B "$bench/booth_score.py" "$@" > booth-results.csv
     python3 -B "$bench/film.py" booth-comparison.mp4 "$@"
 )
+```
+
+For the fault trials use the same OUT directory, then score them together:
+
+```sh
+set -- miss25old miss25 miss40old miss40 late40 frozen40 frozenseen40
+for trial do
+    python3 -B run.py "$PX4" "$LIVE" "$OUT/$trial" "$trial"
+    python3 -B score.py "$OUT/$trial"
+done
+python3 -B fault_score.py $(for trial do echo "$OUT/$trial"; done) > "$OUT/fault-results.csv"
 ```

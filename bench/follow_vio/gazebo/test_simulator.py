@@ -179,3 +179,66 @@ def test_brisk_and_normal_booth_trials_use_same_arc():
             case = CASES[name]
             assert trajectory(case, fraction * 7.2 / case.speed) == pytest.approx(expected)
     assert trajectory(CASES["brisk50"], 15.0) == pytest.approx(expected)
+
+
+# ---- the yaw bridge with missed detections, late deliveries and a frozen camera ----------------------
+@pytest.fixture
+def checkout():
+    from booth_trial import upstream
+
+    before = list(sys.path)
+    yield upstream(None, "checkout")
+    sys.path[:] = before
+
+
+def jersey(x=500):
+    people = stereo()
+    people[0]["box"] = [x, 130, 80, 110]
+    return people
+
+
+def play(case, checkout, frames=60, x=500):
+    """(ready time, snapshot) of each frame that leaves the simulated detector."""
+    from booth_trial import Camera
+
+    camera = Camera(checkout[2].OnboardFollower(), case)
+    return [
+        r
+        for i in range(frames)
+        if (r := camera.frame(int(i * 64e6) + 10**9, i * 0.064, jersey(x))) is not None
+    ]
+
+
+def test_injected_misses_reach_the_real_detector_rules(checkout):
+    from speeds import CASES
+
+    out = play(CASES["miss40"], checkout, 300)
+    missed = [s for _, s in out if s["lock"]["coasting"]]
+    assert 15 < len(missed) < 50 and len(out) == 300
+    held = [s for s in missed if s["onboard"]["valid"]]
+    assert held and all(s["onboard"]["unseen_ms"] > 0 and s["onboard"]["forward_vel"] == 0 for s in held)
+    ages = [(ready - s["frame"]["seq"]) * 1e-6 for ready, s in out]
+    assert set(np.round(ages)) == {100.0}
+    assert checkout[1].validate(held[0], 100.0, 0.0)[0]["yaw_rate"] > 0
+
+
+def test_late_deliveries_keep_their_order(checkout):
+    from speeds import CASES
+
+    ready = [r for r, _ in play(CASES["late40"], checkout, 300)]
+    assert ready == sorted(ready)
+    delay = np.array([r - s["frame"]["seq"] for r, s in play(CASES["late40"], checkout, 300)]) * 1e-6
+    assert delay.min() == 100 and delay.max() == 250
+
+
+@pytest.mark.parametrize("name,coasting", [("frozen40", True), ("frozenseen40", False)])
+def test_a_frozen_camera_stops_on_the_chosen_kind_of_frame(checkout, name, coasting):
+    from speeds import CASES
+
+    out = play(CASES[name], checkout, 100)
+    t = np.array([(s["frame"]["seq"] - 10**9) * 1e-9 for _, s in out])
+    gap = int(np.argmax(np.diff(t)))
+    assert np.diff(t)[gap] > 1.4 and t[gap] == pytest.approx(3.0, abs=0.07)
+    assert out[gap][1]["lock"]["coasting"] is coasting
+    after = [s for _, s in out[gap + 1 :]]
+    assert after and not any(s["onboard"]["valid"] for s in after)     # nobody clicked: it stays on hold

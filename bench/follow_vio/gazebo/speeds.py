@@ -11,9 +11,21 @@ class Case:
     speed: float = 1.2
     path: str = "straight"
     seconds: float = 12.0
+    # Booth trials only. Which bridge code flies, and what goes wrong with the camera:
+    code: str = "dd504a0"  # the drone's revision, or "checkout" for this repository
+    miss: float = 0.0  # share of frames in which the detector misses the person
+    late: float = 0.0  # share of results delivered 150 ms later
+    freeze: str = ""  # 1.5 s without frames from t = 3 s, after a "missed" or a "seen" one
 
 
 CASES = {
+    "miss25old": Case("booth", 0.25, 0.7, "arc", 15.0, miss=0.10),
+    "miss25": Case("booth", 0.25, 0.7, "arc", 15.0, "checkout", miss=0.10),
+    "miss40old": Case("booth", 0.40, 1.2, "arc", 15.0, miss=0.10),
+    "miss40": Case("booth", 0.40, 1.2, "arc", 15.0, "checkout", miss=0.10),
+    "late40": Case("booth", 0.40, 1.2, "arc", 15.0, "checkout", miss=0.10, late=0.10),
+    "frozen40": Case("booth", 0.40, 1.2, "arc", 15.0, "checkout", freeze="missed"),
+    "frozenseen40": Case("booth", 0.40, 1.2, "arc", 15.0, "checkout", freeze="seen"),
     "booth25": Case("booth", 0.25, 1.2, "arc", 15.0),
     "booth40": Case("booth", 0.40, 1.2, "arc", 15.0),
     "booth50": Case("booth", 0.50, 1.2, "arc", 15.0),

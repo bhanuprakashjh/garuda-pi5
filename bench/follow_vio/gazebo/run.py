@@ -154,7 +154,7 @@ def run(src, live, out, scenario, request=None):
         if booth:
             from booth_trial import trial, upstream
 
-            modules = upstream(out.parent)
+            modules = upstream(out.parent, CASES[scenario].code)
             link = modules[0].FcLink("127.0.0.1:0", "127.0.0.1", int(instance) + 1)
             rx = link.sock
             resources.callback(rx.close)

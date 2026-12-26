@@ -4,6 +4,7 @@ import hashlib
 import importlib
 import json
 import math
+import random
 import sys
 import time
 from collections import deque
@@ -26,9 +27,12 @@ SOURCE = {
 }
 
 
-def upstream(root):
+def upstream(root, code="dd504a0"):
+    """The bridge modules that fly: the exported drone revision, or this checkout's own."""
+    if code == "checkout":
+        root = Path(__file__).resolve().parents[3]
     for file, digest in SOURCE.items():
-        if hashlib.sha256((root / file).read_bytes()).hexdigest() != digest:
+        if code != "checkout" and hashlib.sha256((root / file).read_bytes()).hexdigest() != digest:
             raise ValueError("Expected unmodified dd504a0: " + file)
     sys.path[:0] = [str(root / "booth"), str(root / "services/garuda-follow")]
     modules = [importlib.import_module(Path(file).stem) for file in SOURCE]
@@ -61,11 +65,65 @@ def snapshot(follower, n, people):
     )
 
 
+class Camera:
+    """The detector's own rules (identity without re-ID, observation, follower) on the simulated
+    jersey, with faults from the case. The result is ready 100 ms after the frame was taken, and
+    the command is worked out then, as on the camera computer. Nobody clicks after a loss."""
+
+    DELAY, LATE = 100_000_000, 150_000_000
+
+    def __init__(self, follower, case):
+        sys.path.append(str(Path(__file__).resolve().parents[3] / "hosts/pi5"))
+        from mono_identity import TrackOwner
+        from mono_state import onboard_obs
+
+        self.follower, self.case, self.observe = follower, case, onboard_obs
+        self.owner = TrackOwner()
+        self.box = None
+        self.rng = random.Random(26)
+        self.ready = 0
+        self.frozen = None
+
+    def frame(self, n, t, people):
+        """(time it reaches the bridge, state), or None while the camera is frozen."""
+        case = self.case
+        if self.frozen is not None and t < self.frozen + 1.5:
+            return None
+        freezing = bool(case.freeze) and self.frozen is None and t >= 3.0
+        if freezing:
+            self.frozen = t
+        found = [p for p in people if p["kind"] == 0]
+        chance, late = self.rng.random(), self.rng.random()
+        missed = t >= 0 and (chance < case.miss or (freezing and case.freeze == "missed"))
+        seen = len(found) == 1 and not missed
+        if seen:
+            if self.box is None:
+                self.owner.select(1, n * 1e-9)
+            self.box = found[0]["box"]
+        identity = self.owner.update(n * 1e-9, [dict(id=1)] if seen else [])
+        rows = [] if self.box is None else [(1, "person", *self.box, 0.9, not seen)]
+        caps = dict(camera="oak", distance_source="none", mount="vehicle")
+        cmd = self.follower.step(
+            self.observe(rows, 1, not seen, WIDTH, HEIGHT, self.DELAY * 1e-6, identity, caps, None, True),
+            (n + self.DELAY) * 1e-9,
+        )
+        key = dict(frame_seq=n, frame_epoch="test", instance="gz")
+        self.ready = max(self.ready, n + self.DELAY + (self.LATE if t >= 0 and late < case.late else 0))
+        return self.ready, dict(
+            frame=dict(seq=n, epoch="test"),
+            onboard=dict(cmd, transmit=False, **key),
+            stats=dict(instance="gz", capabilities=caps, identity=dict(identity, **key)),
+            tracks=[dict(id=1, label="person", conf=0.9, coasting=not seen)] if rows else [],
+            lock=dict(id=1, coasting=not seen),
+        )
+
+
 def trial(vio, move, px, link, port, scenario, modules):
     bridge, live, onboard = modules
     case = CASES[scenario]
     ctl = bridge.BoothYaw(yaw_limit_deg=None, max_yaw_rate=case.yaw_cap)
     follower = onboard.OnboardFollower()
+    camera = Camera(follower, case) if case.miss or case.late or case.freeze else None
     if link.sock.getsockname()[0] != LOCAL:
         raise ValueError("loopback required")
     Path("stereo").mkdir()
@@ -98,20 +156,31 @@ def trial(vio, move, px, link, port, scenario, modules):
                 if link.st.address not in (None, (LOCAL, port)):
                     raise RuntimeError("unexpected simulator source")
                 view = link.view(seconds)
-                while pending and now - pending[0][0] >= 100_000_000:
-                    latest = pending.popleft()
+                while pending and now >= pending[0][0]:
+                    latest = (*pending.popleft(), now)
                 cmd = None
                 age = None
                 reason = "no frame"
                 if latest:
-                    age = (now - latest[0]) * 1e-6
-                    cmd, reason = live.validate(latest[1], age, age)
+                    age = (now - latest[1]["frame"]["seq"]) * 1e-6
+                    # The plain trials keep their published, stricter reading of progress.
+                    progress = (now - latest[2]) * 1e-6 if camera else age
+                    cmd, reason = live.validate(latest[1], age, progress)
                 out = ctl.step(seconds, view, cmd, link.st.pop_event())
                 if out["send"]:
                     link.send(out, seconds)
                 ticks.write(
                     json.dumps(
-                        dict(t=t, fc=view, age=age, cmd=cmd and cmd["yaw_rate"], reason=reason, out=out)
+                        dict(
+                            t=t,
+                            fc=view,
+                            age=age,
+                            cmd=cmd and cmd["yaw_rate"],
+                            reason=reason,
+                            out=out,
+                            frame=latest and latest[1]["frame"]["seq"],
+                            missed=latest and latest[1]["lock"]["coasting"],
+                        )
                     )
                     + "\n"
                 )
@@ -132,7 +201,12 @@ def trial(vio, move, px, link, port, scenario, modules):
             if abs(n - ts) > 180000000 or not 1.0 < pos[2] < 1.72:
                 raise ValueError(("invalid pose", t, n - ts, pos))
             people = observe(images)
-            pending.append((n, snapshot(follower, n, people)))
+            if camera:
+                result = camera.frame(n, t, people)
+            else:
+                result = (n + 100_000_000, snapshot(follower, n, people))
+            if result:
+                pending.append(result)
             actor, other = choreography(scenario, t)
             if t >= 0:
                 move("walker", actor)
