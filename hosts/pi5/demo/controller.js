@@ -470,17 +470,28 @@ class LiveDisplay{
 //  * If the camera's selection later moves elsewhere (another display selected someone), this
 //    display does NOT take it back by itself - two displays would otherwise fight. It reports
 //    'displaced' and the operator selects here again to retake (forget() then re-asserts).
+//  * A click on a vehicle's camera picture is about the person seen then. If the detector missed
+//    them in exactly that frame, the click waits for the next frame that shows them, at most
+//    goneMs after they were last seen (the same short gap following itself survives).
 // One request at a time; a reply that never arrives is abandoned after timeoutMs; a reply to
 // an abandoned or superseded request confirms nothing.
 class TargetSync{
   constructor(timeoutMs=2000,graceMs=600,retryMs=150,goneMs=300){this.goneMs=goneMs;this.timeoutMs=timeoutMs;this.graceMs=graceMs;this.retryMs=retryMs;this.acked=null;this.pending=null;this.n=0;this.lastTry=-Infinity;this.timeouts=0;this.failures=0;this.gone=null;this.cancelled=null;}
   key(s,id){return JSON.stringify([s?.stats?.instance??null,s?.frame?.epoch??null,id]);}
-  forget(s,id){
+  // Call with every state received: remembers when each person was last really seen.
+  note(s,now){
+    const run=this.key(s,null);if(run!==this.run){this.run=run;this.seen=new Map();}
+    for(const t of s?.tracks||[])if(t.label==='person'&&!t.coasting)this.seen.set(t.id,now);
+  }
+  recent(s,id,now){return this.run===this.key(s,null)&&now-this.seen.get(id)<=this.goneMs;}
+  forget(s,id,now){
     this.acked=null;this.gone=null;this.cancelled=null;
     // Bind every attempt to the frame at the operator click, even if the first send
     // happens on a later animation tick. A delayed response cannot confirm a new click.
     this.pending=null;
     this.click=s?.stats?.capabilities?.mount==='vehicle'?{key:this.key(s,id),seq:s.frame?.seq}:null;
+    if(this.click&&s.tracks?.find(t=>t.id===id)?.coasting)
+      this.click.until=this.recent(s,id,now)?this.seen.get(id)+this.goneMs:-Infinity;
   }
   // A request to send now ({token,id,instance,epoch,track}), or null.
   next(s,id,now){
@@ -497,6 +508,12 @@ class TargetSync{
     // The first of two quick clicks was taken: the refusal of the second is over, and must not
     // come back as the explanation of a later loss.
     if(this.cancelled===key&&this.following(s,id)){this.cancelled=null;this.acked={key,t:now};return null;}
+    const track=(s.tracks||[]).find(t=>t.id===id&&!t.coasting&&t.label==='person');
+    if(this.click?.until!==undefined&&this.click.key===key){
+      if(now>this.click.until){this.cancelled=key;return null;}
+      if(!track)return null;
+      this.click={key,seq:s.frame.seq};
+    }
     if(vehicle||this.click){
       if(!vehicle||this.click?.key!==key||!Number.isSafeInteger(this.click.seq)){
         this.cancelled=key;return null;
@@ -504,7 +521,6 @@ class TargetSync{
     }
     // A click is about the person seen then. Once they have been out of view, whoever carries the
     // number next needs a new click: the old request is dropped instead of delivered late.
-    const track=(s.tracks||[]).find(t=>t.id===id&&!t.coasting&&t.label==='person');
     if(!track){if(this.gone?.key!==key)this.gone={key,t:now};return null;}
     if(this.gone?.key===key&&now-this.gone.t>this.goneMs)this.cancelled=key;
     this.gone=null;
@@ -717,6 +733,13 @@ function trackMark(id,selected,hints,status){
   if(id===selected)return status?.operator?{role:'unsure',text:'NOT CONFIRMED #'+id}:{role:'selected',text:'SELECTED #'+id};
   return {role:'other',text:'PERSON #'+id};
 }
+// The person whose box is under a click, or null. Every box drawn can be clicked: the detector may
+// have missed someone in just this frame. Boxes empty for longer (recent(id) false) come last.
+function personAt(s,x,y,recent){
+  const current=t=>!t.coasting||recent(t.id);
+  return (s?.tracks||[]).filter(t=>t.label==='person'&&x>=t.x&&x<=t.x+t.w&&y>=t.y&&y<=t.y+t.h)
+    .sort((a,b)=>current(b)-current(a)||a.w*a.h-b.w*b.h)[0]?.id??null;
+}
 // A selection the camera did not take. Until the next click nobody new is followed, so the box and
 // the labels must not say "selected". null for every other TargetSync status.
 function clickStatus(sync,id){
@@ -886,6 +909,6 @@ class MapFit{
   }
   reset(){this.cur=null;this.smaller={};}
 }
-const api={labFlightStatus,mountOf,onboardView,transmitView,recognise,validPeople,cleanName,depthViews,capabilities,rangeReadout,identityStatus,identityAdvice,returnHints,trackMark,clickStatus,labView,labControl,labSourceFor,Unlinker,MapFit,cameraLabel,adoptIdentity,TargetSync,LabLink,Flight,ReturnMatcher,similarity,distance,stereo,stereoPoint,StereoRange,PositionSource,LiveGate,LiveDisplay,decodeCloud,cloudPoints,cloudPivot,cloudProjection,renderCloud,homography,project,inside};
+const api={labFlightStatus,mountOf,onboardView,transmitView,recognise,validPeople,cleanName,depthViews,capabilities,rangeReadout,identityStatus,identityAdvice,returnHints,trackMark,clickStatus,personAt,labView,labControl,labSourceFor,Unlinker,MapFit,cameraLabel,adoptIdentity,TargetSync,LabLink,Flight,ReturnMatcher,similarity,distance,stereo,stereoPoint,StereoRange,PositionSource,LiveGate,LiveDisplay,decodeCloud,cloudPoints,cloudPivot,cloudProjection,renderCloud,homography,project,inside};
 if(typeof module!=='undefined')module.exports=api;root.Garuda=api;
 })(typeof globalThis!=='undefined'?globalThis:this);

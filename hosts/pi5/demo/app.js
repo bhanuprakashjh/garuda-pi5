@@ -20,7 +20,7 @@ function updatePositionSource(){const r=posSource.update(!!(S&&S.stereo),$('ster
 $('motionToggle').onchange=e=>reduced=e.target.checked;
 const es=new EventSource('/api/events');
 es.onmessage=e=>{try{const next=JSON.parse(e.data);if(!next.frame||!Array.isArray(next.tracks))return;
-  S=next;{const kept=Garuda.adoptIdentity(F.id,S);if(kept!==F.id){F.id=kept;F.goodSince=null;F.reacquired=true;}}
+  S=next;targetSync.note(S,performance.now());{const kept=Garuda.adoptIdentity(F.id,S);if(kept!==F.id){F.id=kept;F.goodSince=null;F.reacquired=true;}}
   F.receive(S,performance.now());
   if(cal&&(calSignature!==signature(S)||cal.cameraEpoch!==S.frame.epoch)){const id=F.id;clearCalibration();F.id=id;F.requiresSelection=true;$('calStatus').textContent='Camera or tracker restarted. Mark the floor corners again.';F.paused=true;}
 }catch(err){console.warn('Invalid perception update',err);}};
@@ -28,10 +28,10 @@ es.onerror=()=>{$('connection').textContent='RECONNECTING';};
 $('feed').onerror=()=>{videoError=true;setTimeout(()=>{$('feed').src='/stream?clean=1&retry='+Date.now();},2500);};
 $('feed').onload=()=>videoError=false;
 function select(id){
-  if(!S)return;const t=S.tracks.find(t=>t.id===id&&!t.coasting&&t.label==='person');if(!t)return;
+  if(!S)return;const t=S.tracks.find(t=>t.id===id&&t.label==='person');if(!t)return;
   F.select(id,performance.now());trail=[];targetTrail=[];hadHold=false;
   // An explicit selection here always (re)asserts this display's target on the camera.
-  targetSync.forget(S,id);
+  targetSync.forget(S,id,performance.now());
 }
 // Tell the camera which track this display follows, by exact track ID (policy and bookkeeping:
 // Garuda.TargetSync). A click by position could land on an overlapping box, so it is used only
@@ -63,8 +63,7 @@ $('overlay').onclick=e=>{if(!S)return;const a=fitImage(),x=(e.clientX-a.r.left-a
     try{const width=Number($('calWidth').value),depth=Number($('calDepth').value);if(width<0.5||width>12||depth<0.5||depth>12)throw Error('Dimensions must be 0.5–12 m');
       cal=Garuda.homography(calPoints,width,depth);cal.cameraEpoch=S.frame.epoch;calSignature=signature(S);savedCal={points:calPoints,width,depth,signature:calSignature};localStorage.setItem('garuda-floor-v1',JSON.stringify(savedCal));$('calStatus').textContent='Floor mapping active. Verify with a person at each marked corner. Only visible feet inside the zone are accepted.';
     }catch(err){cal=null;$('calStatus').textContent=err.message+' — please retry.';}calPoints=null;return;}
-  const candidates=S.tracks.filter(t=>t.label==='person'&&!t.coasting&&x>=t.x&&x<=t.x+t.w&&y>=t.y&&y<=t.y+t.h).sort((a,b)=>a.w*a.h-b.w*b.h);
-  if(candidates.length)select(candidates[0].id);
+  const id=Garuda.personAt(S,x,y,id=>targetSync.recent(S,id,performance.now()));if(id!==null)select(id);
 };
 function canvas(id){const c=$(id),r=c.getBoundingClientRect(),d=Math.min(devicePixelRatio||1,2),w=Math.round(r.width*d),h=Math.round(r.height*d);if(c.width!==w||c.height!==h){c.width=w;c.height=h;}const g=c.getContext('2d');g.setTransform(d,0,0,d,0,0);g.clearRect(0,0,r.width,r.height);return {g,w:r.width,h:r.height};}
 function updateUI(o,now){
@@ -88,8 +87,10 @@ function updateUI(o,now){
   $('presentationNote').textContent=O?'Camera on the vehicle: the panel shows the turn and speed the camera computer would ask for. It is sent only where you choose under the panel, and only while a sender there is running; the fixed-camera PX4 lab link is not available in this mode.':V?'Linked to the PX4 lab: the buttons command the simulated PX4 vehicle. Hold replaces Pause. The signal-loss test is not available while linked.':'Signal-loss testing only interrupts this browser\'s simulation. Camera and inference continue. Each display has its own selected target and simulation.';
   $('targetLabel').textContent=F.id===null?'Choose your target':'Selected '+(F.nameOf(F.id)||'person')+' #'+F.id+({displaced:' · camera is on another target — click your box to retake',cancelled:' · selection expired or refused — click again'}[targetSync.status(S,F.id,now)]||'');
   const people=(S?.tracks||[]).filter(t=>t.label==='person'&&!t.coasting);
-  const mark=t=>Garuda.trackMark(t.id,F.id,hints,idn).role,key=people.map(t=>t.id+(F.nameOf(t.id)||'')+mark(t)).join(',')+':'+F.id;
-  if(key!==lastPeople){lastPeople=key;$('targets').replaceChildren();people.forEach(t=>{const b=document.createElement('button');b.textContent='#'+t.id+(F.nameOf(t.id)?' '+F.nameOf(t.id):'');b.className=mark(t);if(mark(t)==='proposed')b.textContent+=' · confirm';b.onclick=()=>select(t.id);$('targets').append(b);});}
+  // A button must not vanish under the pointer because one frame missed that person.
+  const choices=(S?.tracks||[]).filter(t=>t.label==='person'&&(!t.coasting||targetSync.recent(S,t.id,now)));
+  const mark=t=>Garuda.trackMark(t.id,F.id,hints,idn).role,key=choices.map(t=>t.id+(F.nameOf(t.id)||'')+mark(t)).join(',')+':'+F.id;
+  if(key!==lastPeople){lastPeople=key;$('targets').replaceChildren();choices.forEach(t=>{const b=document.createElement('button');b.textContent='#'+t.id+(F.nameOf(t.id)?' '+F.nameOf(t.id):'');b.className=mark(t);if(mark(t)==='proposed')b.textContent+=' · confirm';b.onclick=()=>select(t.id);$('targets').append(b);});}
   $('fps').textContent=fresh&&Number.isFinite(S?.stats.fps)?S.stats.fps.toFixed(1):'—';$('people').textContent=fresh?people.length:'—';$('age').textContent=age!==null?(age>9999?'>9.9 s':age+' ms'):'—';
   const temp=S?.stats.temp_c;$('temp').textContent=Number.isFinite(temp)?temp.toFixed(0)+'°C':'—';$('temp').style.color=temp>=80?'#ffbf69':'';
   $('thermal').textContent=temp>=80?'High temperature — fit active cooling':'';

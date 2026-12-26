@@ -2,7 +2,7 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
-const {Flight,TargetSync,identityStatus,identityAdvice,onboardView,returnHints,trackMark,clickStatus}=require('./controller');
+const {Flight,TargetSync,identityStatus,identityAdvice,onboardView,returnHints,trackMark,clickStatus,personAt}=require('./controller');
 const look=(i=0)=>{const a=Array(128).fill(0);a[i]=Math.SQRT1_2;a[64+i]=Math.SQRT1_2;return a;};
 const person=(id,over={})=>({id,label:'person',conf:.9,coasting:false,x:100*id,y:50,w:80,h:300,appearance:look(),...over});
 const block=over=>({target:7,confirmed:false,state:'searching',reason:'',recovery:'operator',basis:'appearance',needs_operator:true,
@@ -140,4 +140,52 @@ test('a raised hand cannot choose the person a vehicle follows; the page asks fo
   const f=new Flight();f.gesturesEnabled=true;const s=aboard(3,[9]);s.tracks[0].gesture={name:'follow_me'};
   f.receive(s,0);assert.equal(f.id,9);
   const y=new TargetSync();assert.equal(y.next(s,f.id,10),null);assert.equal(y.status(s,9,20),'cancelled');
+});
+
+// ---- a click on a person the detector missed in the frame shown ------------------------------------
+const missedAt=(seq,id,over={})=>{const s=aboard(seq,[id],over);s.tracks[0].coasting=true;return s;};
+function clicked(lastSeen,at){                                                            // person 9 seen until lastSeen, missed since
+  const y=new TargetSync();y.note(aboard(10,[9]),lastSeen);y.note(missedAt(11,9),at);y.forget(missedAt(11,9),9,at);return y;}
+test('a click in a missed frame is sent with the next frame that shows the person',()=>{
+  const y=clicked(0,60);
+  assert.equal(y.next(missedAt(11,9),9,70),null);assert.equal(clickStatus(y.status(missedAt(11,9),9,70),9),null);
+  assert.equal(y.next(missedAt(12,9),9,130),null);
+  const r=y.next(aboard(13,[9]),9,200);assert.equal(r.id,9);assert.equal(r.clickSeq,13);
+  y.done(r.token,true,220);assert.equal(y.status(aboard(14,[9],{lock:{id:9}}),9,260),'synced');
+});
+test('a click in a missed frame is refused visibly when the person does not come back at once',()=>{
+  const y=clicked(0,60);
+  for(let t=70;t<=300;t+=33)y.next(missedAt(12,9),9,t);
+  assert.notEqual(y.status(missedAt(12,9),9,300),'cancelled');
+  assert.equal(y.next(missedAt(15,9),9,310),null);
+  assert.match(clickStatus(y.status(missedAt(15,9),9,310),9).text,/CLICK NOT ACCEPTED/);     // nobody has to return first
+  assert.equal(y.next(aboard(16,[9]),9,340),null);                                         // and whoever returns is not selected
+});
+test('a click on an old empty box is refused at once',()=>{
+  for(const y of [clicked(0,900),(()=>{const z=new TargetSync();z.forget(missedAt(11,9),9,60);return z;})()]){
+    assert.equal(y.next(aboard(12,[9]),9,910),null);assert.equal(y.status(aboard(12,[9]),9,910),'cancelled');}
+});
+test('what was seen before a camera or detector restart does not count',()=>{
+  const y=new TargetSync(),s=missedAt(11,9);y.note(aboard(10,[9]),0);s.frame.epoch='cam:1';y.note(s,50);y.forget(s,9,60);
+  const back=aboard(12,[9]);back.frame.epoch='cam:1';
+  assert.equal(y.next(back,9,100),null);assert.equal(y.status(back,9,100),'cancelled');
+  y.note(back,100);assert.equal(y.recent(back,9,200),true);                                // but what is seen after it does
+});
+test('the box under the pointer is found whether or not that frame saw the person',()=>{
+  const at=(tracks,x,y,recent=[])=>personAt({tracks},x,y,id=>recent.includes(id));
+  const big=person(1,{x:0,y:0,w:400,h:600}),small=person(2,{x:100,y:100,w:80,h:300});
+  assert.equal(at([big,small],120,200),2);assert.equal(at([big,small],300,500),1);assert.equal(at([big,small],900,500),null);
+  const hidden={...small,coasting:true};
+  assert.equal(at([big,hidden],120,200,[2]),2);                                            // the one drawn there, not the one behind
+  assert.equal(at([big,hidden],120,200),1);                                                // unless it has been empty for a while
+  assert.equal(at([hidden],120,200),2);                                                    // which still gets an answer
+  assert.equal(at([{...small,label:'chair'}],120,200),null);
+});
+test('the page passes a click on a missed box on instead of dropping it',()=>{
+  const src=fs.readFileSync(path.join(__dirname,'app.js'),'utf8'),cut=(a,b)=>{const i=src.indexOf(a);assert.ok(i>0,a);return src.slice(i,src.indexOf(b,i));};
+  const got=[],ctx={S:missedAt(11,9),F:{select:id=>got.push(['select',id])},trail:[],targetTrail:[],hadHold:false,journey:{select(){}},
+    targetSync:{forget:(s,id,now)=>got.push(['forget',s.frame.seq,id,now])},performance:{now:()=>60}};
+  vm.runInNewContext(cut('function select(id){','// Tell the camera which')+';select(9);select(4);',ctx);
+  assert.deepEqual(got,[['select',9],['forget',11,9,60]]);
+  assert.match(src,/targetSync\.note\(S,/);assert.match(src,/Garuda\.personAt\(S,x,y,/);
 });
