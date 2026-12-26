@@ -20,14 +20,17 @@ TARGETS = {
     "survey-unknown": [(2.4, 0.0)],
     "survey-stall": [(2.4, 0.0), (2.4, 1.4)],
     "survey-outage": [(2.4, 0.0)],
+    "survey-dark": [(2.4, 0.0)],
 }
-# Injected solver delays: (when it may start, seconds without a pose).
+# Injected interruptions: (when it may start, seconds). The solver answers late, or in
+# "survey-dark" the cameras deliver nothing while the gyro goes on.
 DELAYS = {
     "survey-stall": [
         (lambda t, phase, home: phase == "scan" and t > 6, 0.45),
         (lambda t, phase, home: phase == "out" and home > 0.8, 0.45),
     ],
     "survey-outage": [(lambda t, phase, home: phase == "out" and home > 0.8, 2.5)],
+    "survey-dark": [(lambda t, phase, home: phase == "out" and home > 0.8, 2.5)],
 }
 
 
@@ -45,16 +48,20 @@ def scan_heading(work):
 
 
 class PoseGate:
-    """Rides out a short interruption of the pose estimate. The solver sometimes answers late and
-    catches up by itself; until the pose has been fresh for SETTLE seconds the mission holds. It
-    ends, as for any other fault, when the pose stays away, drops out again and again, or comes
-    back farther away than the vehicle can have moved."""
+    """Decides on every camera frame whether the pose estimate can be flown on.
+
+    The solver sometimes answers late, or frames go missing, and both catch up by themselves. The
+    mission then holds until poses have arrived without a gap for SETTLE seconds. It ends when
+    the pose stays away or drops out again and again, and at any time when the pose moves farther
+    than the vehicle can have, in one step or since the interruption began."""
 
     LATE, TOTAL, SETTLE, REPEATS = 1.0, 2.0, 0.5, 3
     SPEED, TURN = 0.5, 0.5  # m/s and rad/s, just above what the mission commands
+    GAP = LIMIT * 1e-9  # seconds between two frames that still count as continuous
 
     def __init__(self):
-        self.ok = self.t = self.since = self.late = self.fresh = None
+        self.ok = self.before = None  # last good (time, position, heading); the one before the hold
+        self.t = self.since = self.fresh = None
         self.spot = None  # where to hold: the last good position before the interruption
         self.count, self.paused = 0, 0.0
 
@@ -62,29 +69,31 @@ class PoseGate:
         """True: go on. False: hold here. Raises when the interruption is not a short one."""
         dt = 0.0 if self.t is None else t - self.t
         self.t = t
-        if self.since is not None and t - self.since > self.TOTAL:
-            raise ValueError(("pose interrupted too long", t, t - self.since))
-        if old:
-            if self.ok is None:
+        if self.ok is None:
+            if old:
                 raise ValueError("no pose yet")
-            if self.since is None:
-                self.since, self.count, self.spot = t, self.count + 1, self.ok[1]
-                if self.count > self.REPEATS:
-                    raise ValueError(("pose interrupted too often", t, self.count))
-            self.late, self.fresh = self.late if self.late is not None else t, None
-            if t - self.late > self.LATE:
-                raise ValueError(("pose interrupted too long", t, t - self.since))
-        elif self.since is not None:
-            if self.fresh is None:
-                self.late, self.fresh = None, t
-                then, where, heading = self.ok
+            self.ok = (t, np.array(pos), yaw)
+        if self.since is None and (old or dt > self.GAP):
+            self.since, self.before, self.fresh = t, self.ok, None
+            self.spot = self.ok[1]
+            self.count += 1
+            if self.count > self.REPEATS:
+                raise ValueError(("pose interrupted too often", t, self.count))
+        if t - self.ok[0] > self.LATE or (self.since is not None and t - self.since > self.TOTAL):
+            raise ValueError(("pose interrupted too long", t, t - self.ok[0]))
+        if old:
+            self.fresh = None
+        else:
+            for then, where, heading in (self.ok,) if self.since is None else (self.ok, self.before):
                 moved, turned = np.linalg.norm(pos - where), abs(wrap(yaw - heading))
                 if moved > 0.15 + self.SPEED * (t - then) or turned > 0.10 + self.TURN * (t - then):
                     raise ValueError(("pose came back elsewhere", t, moved, turned))
-            if t - self.fresh >= self.SETTLE:
-                self.since = None
-        if not old:
             self.ok = (t, np.array(pos), yaw)
+            if self.since is not None:
+                if self.fresh is None or dt > self.GAP:
+                    self.fresh = t
+                if t - self.fresh >= self.SETTLE:
+                    self.since = None
         if self.since is not None:
             self.paused += dt
         return self.since is None
@@ -197,7 +206,7 @@ def fly(vio, move, px, rx, port, scenario, system, request=None):
     survey = Evidence()
     enc = mav.MAVLink(None, srcSystem=245, srcComponent=191)
     start = vio.tick + 2_500_000_000
-    last = 0
+    last = repeated = 0
     frame = 0
     last_read = None
     phase = "prepare"
@@ -211,12 +220,44 @@ def fly(vio, move, px, rx, port, scenario, system, request=None):
     gate = PoseGate()
     delays = list(DELAYS.get(scenario, []))
     deadline = time.monotonic() + 230
+
+    def send(stamp):
+        packet = enc.set_position_target_local_ned_encode(
+            int(stamp // 10**6),
+            system,
+            1,
+            mav.MAV_FRAME_LOCAL_NED,
+            0x9F8,
+            cmd[1],
+            cmd[0],
+            -1.35,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            wrap(math.pi / 2 - angle),
+            0,
+        )
+        rx.sendto(packet.pack(enc), ("127.0.0.1", port))
+        enc.seq = (enc.seq + 1) % 256
+
     with open("mission.jsonl", "w", buffering=1) as f:
         while True:
             if time.monotonic() > deadline:
                 raise TimeoutError("mission clock")
             n, images = vio.frame
             if n == last:
+                now = vio.tick
+                if now - n > PoseGate.LATE * 1e9:
+                    raise ValueError(("no camera frames", (now - n) * 1e-9))
+                # Frames are late: hold here now. The last command may lie half a metre ahead.
+                if gate.ok is not None and now - n > LIMIT and now - repeated >= 50_000_000:
+                    if phase in ("align", "out", "return"):
+                        cmd = gate.ok[1][:2].copy()
+                    send(now)
+                    repeated = now
                 time.sleep(0.001)
                 continue
             t = (n - start) * 1e-9
@@ -233,7 +274,7 @@ def fly(vio, move, px, rx, port, scenario, system, request=None):
                 if phase in ("align", "out", "return"):
                     cmd = gate.spot[:2].copy()
             if delays and delays[0][0](t, phase, np.linalg.norm(pos[:2])):
-                vio.delay(delays.pop(0)[1])
+                (vio.darken if scenario == "survey-dark" else vio.delay)(delays.pop(0)[1])
             previous = phase
             frame += 1
             if phase == "prepare" and t >= 0:
@@ -305,26 +346,7 @@ def fly(vio, move, px, rx, port, scenario, system, request=None):
                 print(round(t, 2), phase, target, reason, pos, yaw, flush=True)
             if work > 74 and phase not in ("home", "stop"):
                 raise TimeoutError("route timeout")
-            packet = enc.set_position_target_local_ned_encode(
-                int(n // 10**6),
-                system,
-                1,
-                mav.MAV_FRAME_LOCAL_NED,
-                0x9F8,
-                cmd[1],
-                cmd[0],
-                -1.35,
-                0,
-                0,
-                0,
-                0,
-                0,
-                0,
-                wrap(math.pi / 2 - angle),
-                0,
-            )
-            rx.sendto(packet.pack(enc), ("127.0.0.1", port))
-            enc.seq = (enc.seq + 1) % 256
+            send(n)
             if not switched and t >= -1.1:
                 px("commander mode offboard")
                 switched = True

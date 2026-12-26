@@ -54,7 +54,7 @@ set -e
 export OPENBLAS_NUM_THREADS=1
 RUNS=$(mktemp -d)
 python3 -B -c 'import gz.transport13, gz.msgs10, cv2, numpy, pymavlink, pyulog'
-for name in loop wall unknown change stale stall outage
+for name in loop wall unknown change stale stall outage dark
 do
   python3 -B run.py "$PX4" "$LIVE" "$RUNS/$name" "survey-$name"
   python3 -B survey_score.py "$RUNS/$name"
@@ -72,7 +72,11 @@ The simulated X500 has 640 × 400 stereo at 15.625 Hz, a 75 mm baseline, and a 2
 
 The example loop travels to (2.4, 0) then (2.4, 1.4) m. The editor example travels to (1.8, 0) then (1.8, -1.2) m. Both reverse their points. The unknown test deliberately deletes the clear votes at east 1.2 m before validation. The change case inserts a visual actor at east 1.05 m after reaching the far point. The stale trial offsets one mission-consumer timestamp by 350 ms while keeping the underlying pose and the PX4 feed current. It exercises a timing decision only. Real estimator failure is untested.
 
-The solver sometimes answers late and catches up by itself. When the pose is older than 180 ms the mission now holds its last good position and heading, and goes on after the pose has been fresh for 0.5 s. It ends and lands, as it did before for any late pose, when the pose stays away for 1 s, is not steady again within 2 s, drops out a fourth time, or comes back farther away than the vehicle can have moved. The stall trial delays the solver output by 0.45 s during the scan and again on the way out, for PX4 as well as for the mission. The outage trial delays it by 2.5 s and must end in an early landing. The mission code never reads simulator truth. The world builder controls the actor and the independent scorer reads truth later.
+The solver sometimes answers late, or camera frames go missing, and both catch up by themselves. When the pose is older than 180 ms, or the last frame is, the mission holds its last good position and heading. It repeats that command while it waits for frames. It goes on after poses have arrived without a gap for 0.5 s. It ends and lands when there is no good pose for 1 s, when it is not steady again within 2 s, at the fourth interruption, or when no camera frame arrives for 1 s.
+
+The mission also ends, at any time and not only after an interruption, when the pose moves farther than the vehicle can have. The limit is 0.15 m plus 0.5 m/s and 0.10 rad plus 0.5 rad/s, from one frame to the next and since the interruption began. In 15 recorded missions normal motion used at most 71% of it. An error that grows more slowly than that is not noticed. Nothing here can tell it from real movement.
+
+The stall trial delays the solver output by 0.45 s during the scan and again on the way out, for PX4 as well as for the mission. The outage trial delays it by 2.5 s. In the dark trial both cameras deliver nothing for 2.5 s while the gyro goes on. The last two must end in an early landing. `test_recovery.py` replays a recorded stall with a jump or missing frames added. The mission code never reads simulator truth. The world builder controls the actor and the independent scorer reads truth later.
 
 ## Optional camera data after a separate approved transfer
 

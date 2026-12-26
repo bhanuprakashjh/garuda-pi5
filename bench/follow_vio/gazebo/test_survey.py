@@ -179,3 +179,75 @@ def test_a_pause_before_the_scan_never_turns_the_vehicle_backwards():
     assert scan_heading(-1.0) == scan_heading(0.0) == 0.0
     assert scan_heading(2.0) == pytest.approx(0.92)
     assert scan_heading(60.0) == pytest.approx(2 * np.pi)
+
+
+def cruise(gate, t, frames, pos, step=STEP):
+    """Steady flight at the speeds the mission commands. Returns (time, position, heading)."""
+    yaw = 0.0
+    for _ in range(frames):
+        t += step
+        pos, yaw = pos + [0.48 * step, 0.0, 0.0], yaw + 0.46 * step
+        assert gate.check(t, False, pos, yaw)
+    return t, pos, yaw
+
+
+def test_a_jump_ends_the_mission_at_any_time_not_only_right_after_an_interruption():
+    for shift, turn in (([1.0, 0.0, 0.0], 0.0), ([0.0, 0.0, 0.3], 0.0), ([0.0, 0.0, 0.0], 0.5)):
+        gate = PoseGate()
+        t, pos, yaw = cruise(gate, 0.0, 40, HERE)
+        with pytest.raises(ValueError, match="elsewhere"):
+            gate.check(t + STEP, False, pos + shift, yaw + turn)
+
+
+@pytest.mark.parametrize("wait", range(0, 12))
+def test_a_jump_is_found_in_every_frame_of_the_recovery_and_after_it(wait):
+    gate = PoseGate()
+    t, _ = feed(gate, 0.0, 1.0, False)
+    t, _ = feed(gate, t, 0.4, True)
+    for _ in range(wait):
+        t, _ = feed(gate, t, STEP, False)
+    with pytest.raises(ValueError, match="elsewhere"):
+        gate.check(t + STEP, False, HERE + [0.5, 0.0, 0.0], 0.0)
+
+
+def test_an_error_that_creeps_in_during_the_recovery_is_measured_from_before_it():
+    gate = PoseGate()
+    t, _ = feed(gate, 0.0, 1.0, False)
+    t, _ = feed(gate, t, 0.4, True)
+    with pytest.raises(ValueError, match="elsewhere"):
+        for i in range(8):
+            t, _ = feed(gate, t, STEP, False, HERE + [0.15 * (i + 1), 0.0, 0.0])
+
+
+def test_missing_camera_frames_are_an_interruption_like_a_late_pose():
+    gate = PoseGate()
+    t, pos, yaw = cruise(gate, 0.0, 40, HERE)
+    t += 0.45                                                    # seven frames that never came
+    before, pos = pos, pos + [0.2, 0.0, 0.0]
+    assert not gate.check(t, False, pos, yaw)
+    assert gate.count == 1 and gate.spot == pytest.approx(before)
+    t, going = feed(gate, t, 0.45, False, pos, yaw)
+    assert going == 0
+    t, going = feed(gate, t, 0.45, False, pos, yaw)
+    assert going > 0
+    assert 0.85 < gate.paused < 1.05                             # the gap itself counts as pause
+    with pytest.raises(ValueError, match="too long"):
+        gate.check(t + 1.5, False, pos, yaw)
+
+
+def test_frames_missing_during_the_recovery_restart_the_half_second():
+    gate = PoseGate()
+    t, _ = feed(gate, 0.0, 1.0, False)
+    t, _ = feed(gate, t, 0.3, True)
+    t, going = feed(gate, t, 0.2, False)
+    t += 0.4
+    t, more = feed(gate, t, 0.4, False)
+    assert going == more == 0
+    assert feed(gate, t, 0.3, False)[1] > 0
+
+
+def test_steady_flight_with_an_occasional_lost_frame_is_not_disturbed():
+    gate = PoseGate()
+    t, pos, _ = cruise(gate, 0.0, 200, HERE)
+    cruise(PoseGate(), 0.0, 200, HERE, step=0.128)
+    assert gate.count == 0

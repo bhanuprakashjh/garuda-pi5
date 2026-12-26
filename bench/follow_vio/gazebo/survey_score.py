@@ -20,18 +20,20 @@ EXPECTED = {
     "survey-unknown": "unknown",
     "survey-stall": "home",
     "survey-outage": "landed early",
+    "survey-dark": "landed early",
 }
 
 
 def outage(path, report):
-    """The pose stays away: the mission must end by itself, on the way out, and land."""
+    """The pose or the pictures stay away: the mission must end by itself, on the way out, and land."""
     why = (path / "aborted.txt").read_text() if (path / "aborted.txt").exists() else ""
     rows = records(path / "mission.jsonl")
+    dark = report["scenario"] == "survey-dark"  # without frames the mission has nothing to log
     report = {**summarize(path), **report}
     far = max(float(np.linalg.norm(r["pos"][:2])) for r in rows)
     checks = {
-        "ended_by_the_gate": "pose interrupted too long" in why,
-        "held_first": sum(r["holding"] for r in rows) > 10,
+        "ended_by_the_gate": ("no camera frames" if dark else "pose interrupted too long") in why,
+        "held_first": dark or sum(r["holding"] for r in rows) > 10,
         "landed": report["landed"],
         "no_gps": not report["fused_gps"],
         "short_of_goal": 0.7 < far < 1.8,
@@ -49,7 +51,7 @@ def outage(path, report):
 def evaluate(path):
     scenario = (path / "scenario.txt").read_text()
     report = {"scenario": scenario, "accepted": False, "expected": EXPECTED[scenario]}
-    if scenario == "survey-outage":
+    if scenario in ("survey-outage", "survey-dark"):
         return outage(path, report)
     if not (path / "complete.txt").exists() or (path / "aborted.txt").exists():
         report.update(outcome="incomplete")
