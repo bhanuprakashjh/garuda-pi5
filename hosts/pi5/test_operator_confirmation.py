@@ -203,9 +203,9 @@ def proposed():
 
 
 @pytest.mark.parametrize("change", [
-    [], [person(9, STRANGER)], [person(9, alike(0.7))], [person(10, STRANGER, x=300)],
+    [person(9, STRANGER)], [person(9, alike(0.7))], [person(10, ME, x=300)],
     [person(9), person(10, alike(0.97), x=300)], [person(9), person(10, None, x=300)],
-    [person(7, STRANGER)], [person(7, STRANGER), person(9, alike(0.7), x=300)]])
+    [person(7, STRANGER), person(9, alike(0.7), x=300)]])
 def test_a_proposal_is_cancelled_in_the_frame_that_stops_supporting_it(change):
     o, t = proposed()
     d = o.update(t, change)
@@ -216,6 +216,24 @@ def test_a_stranger_on_the_old_track_does_not_hide_the_proposed_person():
     o, t = proposed()
     for i in range(60):
         d = o.update(t + i / 15, [person(7, STRANGER, x=300), person(9)])
+        assert d["proposal"] == 9 and not d["confirmed"]
+
+
+@pytest.mark.parametrize("others", [[], [person(10, STRANGER, x=300)], [person(7, STRANGER, x=300)]])
+def test_a_missed_detection_keeps_the_question_only_briefly(others):
+    o, t = proposed()
+    t, d = run(o, t, 2, *others)
+    assert d["proposal"] == 9 and d["state"] == "proposed" and d["needs_operator"] and not d["confirmed"]
+    back = o.update(t, [person(9), *others])
+    assert back["proposal"] == 9 and not back["confirmed"]              # still a question, never an answer
+    t, d = run(o, t + 1 / 15, 4, *others)
+    assert d["proposal"] is None and not d["confirmed"]
+
+
+def test_the_question_stays_through_scattered_missed_detections():
+    o, t = proposed()
+    for i in range(150):
+        d = o.update(t + i / 15, [] if i % 7 in (2, 3) else [person(9)])
         assert d["proposal"] == 9 and not d["confirmed"]
 
 

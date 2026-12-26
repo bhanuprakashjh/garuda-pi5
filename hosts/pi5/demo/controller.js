@@ -33,7 +33,7 @@ class ReturnMatcher {
     }
   }
   find(s,now,oldId){
-    this.reason='Target out of view • waiting for return';this.similar=[];
+    this.reason='Target out of view • waiting for return';this.similar=[];this.held=null;
     if(now-this.lastSeen>30000){this.candidate=null;this.reason='Return window expired • select again';return null;}
     const profiles=this.faceRequired?this.faceProfiles:this.profiles;
     if(!profiles.length){this.candidate=null;this.reason=this.faceRequired?'Enroll the selected face before leaving view':'No appearance reference • select again';return null;}
@@ -41,15 +41,21 @@ class ReturnMatcher {
       .filter(t=>!this.faceRequired||(t.face&&t.face.age_ms<1800))
       .map(t=>({t,score:Math.max(...profiles.map(p=>similarity(p,this.faceRequired?t.face.embedding:t.appearance)))})).sort((a,b)=>b.score-a.score);
     const top=candidates[0];
-    if(!top||top.score<(this.faceRequired ? .50 : .90)||this.excluded.has(top.t.id)){this.candidate=null;if(this.faceRequired)this.reason='Waiting for the enrolled face • look toward camera';return null;}
+    if(!top||top.score<(this.faceRequired ? .50 : .90)||this.excluded.has(top.t.id)){
+      // A frame that merely missed the candidate is no reason to start over. It is no evidence
+      // either: nothing is returned, the page only keeps the question it was already asking.
+      const c=this.candidate;
+      if(c&&now-c.last<=200&&s.tracks.some(t=>t.id===c.id&&t.label==='person'&&t.coasting)){this.held=c.asked?c.id:null;return null;}
+      this.candidate=null;if(this.faceRequired)this.reason='Waiting for the enrolled face • look toward camera';return null;}
     const margin=this.faceRequired ? .08 : .10;
     if(candidates[1]&&top.score-candidates[1].score<margin){this.candidate=null;this.similar=candidates.filter(c=>top.score-c.score<margin&&!this.excluded.has(c.t.id)).map(c=>c.t.id);this.reason='Similar-looking people • waiting for a clear match';return null;}
     this.reason=this.faceRequired?'Returning face candidate • confirming match':'Returning target candidate • checking appearance';
     const sample=this.faceRequired?top.t.face.sample:s.frame.seq;
     if(this.candidate?.id!==top.t.id)this.candidate={id:top.t.id,since:now,seq:sample,frames:1};
     else if(this.candidate.seq!==sample){this.candidate.seq=sample;this.candidate.frames++;}
+    this.candidate.last=now;
     if(now-this.candidate.since<800||this.candidate.frames<(this.faceRequired?2:4))return null;
-    return top.t;
+    this.candidate.asked=true;return top.t;
   }
 }
 class Flight {
@@ -111,7 +117,7 @@ class Flight {
   selectionCurrent(s){return this.id!==null&&!this.requiresSelection&&!!s&&this.epoch===s.frame?.epoch&&(this.instance??null)===(s.stats?.instance??null);}
   // Clothing colour can point at a returning person. It never changes the selection by itself,
   // unless the camera says it runs in automatic mode (a simulation setting).
-  suggest(s,now){const match=this.matcher?.find(s,now,this.id)||null;this.hint={proposal:match?.id??null,similar:this.matcher?.similar||[]};return match;}
+  suggest(s,now){const match=this.matcher?.find(s,now,this.id)||null;this.hint={proposal:match?.id??this.matcher?.held??null,similar:this.matcher?.similar||[]};return match;}
   observation(now,project){
     this.hint={proposal:null,similar:[]};
     if(this.id===null)return {reason:'Choose a person to begin'};
@@ -724,7 +730,9 @@ function returnHints(s,flight){
     h=d;
   }
   const here=id=>(s.tracks||[]).some(t=>t.id===id&&t.label==='person'&&!t.coasting);
-  return {proposal:here(h.proposal)?h.proposal:null,similar:(h.similar||[]).filter(here)};
+  // The question outlives a missed frame for as long as its author says; its box stays clickable.
+  const drawn=(s.tracks||[]).some(t=>t.id===h.proposal&&t.label==='person');
+  return {proposal:drawn?h.proposal:null,similar:(h.similar||[]).filter(here)};
 }
 // How one person's box is labelled: what they are to the selection, and what a click would do.
 function trackMark(id,selected,hints,status){

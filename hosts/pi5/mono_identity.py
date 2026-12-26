@@ -243,12 +243,13 @@ class IdentityOwner:
 
     def _settle_proposal(self, now, people):
         """A proposal is about the person in this frame. It outlives a frame that says nothing
-        about them (weak box, no crop) for gap_s; anything else that is not support ends it."""
+        about them (missed detection, weak box, no crop) for gap_s; anything else that is not
+        support ends it. It is only a question: the operator's click is checked on its own."""
         if self.proposal is None:
             return
         tid, since = self.proposal
         person = next((p for p in people if p["id"] == tid), None)
-        silent = person is not None and (not reliable(person) or unit(person.get("emb")) is None)
+        silent = person is None or not reliable(person) or unit(person.get("emb")) is None
         if self.winner == tid:
             since = now
         elif self.winner is not None or not silent or now - since > self.gap_s or self.state not in ("searching", "verifying"):

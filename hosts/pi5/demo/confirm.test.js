@@ -63,6 +63,29 @@ test('a hint is dropped with the person it was about',()=>{
   assert.equal(returnHints(snap(500,[person(9)]),f).proposal,9);
   play(f,3000,1,seq=>snap(seq,[]));assert.equal(returnHints(snap(501,[person(9)]),f).proposal,null);
 });
+test('without re-ID the question stays through missed frames, only while they are few and short',()=>{
+  const gone=person(9,{coasting:true}),ask=(f,seq,tracks)=>returnHints(snap(seq,tracks),f).proposal;
+  const f=following(null);play(f,1000,40,seq=>snap(seq,[person(9)]));
+  for(let n=0;n<30;n++){
+    play(f,3000+n*150,2,seq=>snap(seq,[gone]));assert.equal(ask(f,9000+n,[gone]),9);
+    play(f,3100+n*150,1,seq=>snap(seq,[person(9)]));assert.equal(ask(f,9500+n,[person(9)]),9);
+  }
+  play(f,7500,8,seq=>snap(seq,[gone]));assert.equal(ask(f,9900,[gone]),null);                // 400 ms: no longer in view
+  assert.equal(f.id,7);
+});
+test('without re-ID a missed frame does not hide that somebody else matches or that two do',()=>{
+  const gone=person(9,{coasting:true});
+  const f=following(null);play(f,1000,40,seq=>snap(seq,[person(9)]));
+  play(f,3000,1,seq=>snap(seq,[gone,person(10)]));assert.equal(returnHints(snap(9000,[gone,person(10)]),f).proposal,null);
+  const g=following(null);play(g,1000,40,seq=>snap(seq,[person(9)]));
+  play(g,3000,1,seq=>snap(seq,[person(9),person(10)]));play(g,3050,1,seq=>snap(seq,[gone]));
+  assert.equal(returnHints(snap(9001,[gone]),g).proposal,null);
+});
+test('automatic mode never moves to a person who is missed in this frame',()=>{
+  const f=following(null),auto={recovery:'auto'};let was=null;
+  for(let i=0;i<60&&f.id===7;i++){was=i%3===2;play(f,1000+i*50,1,seq=>snap(seq,[person(9,{coasting:was})],null,auto));}
+  assert.equal(f.id,9);assert.equal(was,false);
+});
 test('automatic return still works in the page simulation when the camera is in automatic mode',()=>{
   const f=following(null);play(f,1000,60,seq=>snap(seq,[person(9)],null,{recovery:'auto'}));
   assert.equal(f.id,9);assert.equal(f.mode,'FOLLOW');
@@ -77,7 +100,9 @@ test('hints come from the camera only for the frame and target shown, and only f
     const x=snap(1,[person(9)],block({state:'proposed',proposal:9}));Object.assign(x.stats.identity,bad);
     assert.deepEqual(returnHints(x,f),{proposal:null,similar:[]});
   }
-  assert.deepEqual(returnHints(snap(1,[person(9,{coasting:true})],block({state:'proposed',proposal:9})),f),{proposal:null,similar:[]});
+  // the camera decides how long its question outlives a missed frame; the box must still be there to click
+  assert.deepEqual(returnHints(snap(1,[person(9,{coasting:true})],block({state:'proposed',proposal:9})),f),{proposal:9,similar:[]});
+  assert.deepEqual(returnHints(snap(1,[],block({state:'proposed',proposal:9})),f),{proposal:null,similar:[]});
 });
 test('a lost selection is never drawn as selected, and candidates say what a click does',()=>{
   const none={proposal:null,similar:[]},lost={level:'bad',operator:true};
