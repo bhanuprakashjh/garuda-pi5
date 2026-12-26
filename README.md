@@ -1,10 +1,10 @@
 # garuda-pi5 — Garuda SDK bench tier (Raspberry Pi 5 + Hailo-10H)
 
-## Chennai team · evaluation 1.1
+## Chennai team · evaluation 1.2
 
-**[Download the tested kit](https://github.com/bhanuprakashjh/garuda-pi5/releases/download/v2026.12.25-chennai-bench.1/GARUDA-Chennai-Bench-1.1.zip)** · [Integration, checks and feedback](release/chennai-1.1/README.md) · [Release and checksums](https://github.com/bhanuprakashjh/garuda-pi5/releases/tag/v2026.12.25-chennai-bench.1)
+**[Download the bench kit](https://github.com/bhanuprakashjh/garuda-pi5/releases/download/v2026.12.26-chennai-bench.2/GARUDA-Chennai-Bench-1.2.zip)** · [Team checklist](release/chennai-1.2/README.md) · [Release and checksums](https://github.com/bhanuprakashjh/garuda-pi5/releases/tag/v2026.12.26-chennai-bench.2) · [Pi 5 and Hailo results](release/chennai-1.2/verification/README.md)
 
-Extract the kit on a laptop and open `START-HERE.html`. Use the packaged Pi folder only on an isolated, provisioned bench. Keep the working aircraft build unchanged. The source tree includes other launchers and older guides. The Chennai procedure is in the named kit.
+Extract the named ZIP on a laptop and open `START-HERE.html`. This release covers missed detections, operator confirmation, simulated indoor recovery and Pi timing. Follow the isolated bench procedure in the kit. Keep the working aircraft build and yaw limits unchanged. The complete research source includes other launchers and historical instructions.
 
 ---
 
