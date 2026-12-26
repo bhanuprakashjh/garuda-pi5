@@ -6,7 +6,7 @@
   const modeDetails=document.createElement('details');modeDetails.className='testModeDetails';
   const modeSummary=document.createElement('summary');modeSummary.textContent='Test modes & turn limits';
   modeDetails.append(modeSummary,section.querySelector('p'));section.append(modeDetails);
-  document.querySelector('.stage').before(section);
+  document.querySelector('.stage').after(section);
   const mount=$('mountSelect');$('placementSlot').append(mount);
   mount.options[0].textContent='Fixed camera';mount.options[1].textContent='On drone';
   const destination=$('flightDestination'),connect=$('connectFlight'),disconnect=$('disconnectFlight'),status=$('flightSetupStatus');

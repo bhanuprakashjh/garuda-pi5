@@ -9,7 +9,7 @@ controlPanel.innerHTML=`<div><div class="tuning">
 <div class="positionChoice">Follow position <button id="sideLeft">Left</button><button id="sideBehind" class="active">Behind</button><button id="sideRight">Right</button><button id="tuningReset">Reset settings</button></div></div>
 <div><div class="controlmodes"><label><input id="gestureEnabled" type="checkbox"> Gesture control</label><label><input id="faceEnabled" type="checkbox"> Face-confirmed return</label><div class="faceactions"><button id="faceEnroll" disabled>Enroll selected face…</button><button id="faceForget" disabled>Forget all faces</button></div></div>
 <p class="identityline" id="faceStatus">Face matching off</p><p class="gesturehelp" id="gestureHelp">One arm up → take off/follow · arms crossed → land · T pose → circle · both hands overhead → hold. Enable gestures and hold each pose for one second.</p><p class="controlnote">Pose: Hailo-10H · Optional face: Pi CPU · Enrolled faces and names are kept in this browser only. Camera modes are shared by viewers.</p></div>`;
-document.querySelector('.stage').before(controlPanel);
+document.querySelector('.stage').after(controlPanel);
 const gesturePanel=document.createElement('div');gesturePanel.className='gestureReadout';
 gesturePanel.innerHTML='<div><small>GESTURE · HAILO-10H POSE</small><strong id="gestureName">GESTURE CONTROL OFF</strong><span id="gestureDetail">Enable gesture control to begin.</span></div><button id="gestureStart">Enable gestures</button><p>ONE ARM UP → TAKE OFF / FOLLOW · ARMS CROSSED → LAND · T POSE → CIRCLE · BOTH HANDS OVERHEAD → HOLD<br>Keep both hands and shoulders visible. Hold for one second. Follow gap sets circle radius.</p>';
 document.querySelector('.cameraPanel .panelhead').after(gesturePanel);

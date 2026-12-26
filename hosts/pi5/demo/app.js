@@ -2,12 +2,13 @@
 {const u=new URL(location.href);u.port='8099';u.pathname='/';u.search='';u.hash='';const link=document.getElementById('calibrationLink');if(link)link.href=u.href;}
 const $=id=>document.getElementById(id),F=new Garuda.Flight();
 let S=null,cal=null,savedCal=null,calPoints=null,calSignature=null,previousMode='',lastPaint=0,lastTrail=0;
-let trail=[],targetTrail=[],events=[],reduced=matchMedia('(prefers-reduced-motion:reduce)').matches,hadHold=false;
+let trail=[],targetTrail=[],events=[],reduced=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const journey=new Garuda.Journey();
 let previewFollowPending=false;
 let lastPeople='',gx=0.5,gy=0.5,gh=1,videoError=false;
 // V: the PX4 lab as this page's ONE vehicle while the link is on (set by lab.js), else null.
 let O=null,V=null,caps=Garuda.capabilities(null);const mapFit=new Garuda.MapFit();
-function vehicleChanged(){F.ground();trail=[];targetTrail=[];mapFit.reset();hadHold=false;}
+function vehicleChanged(){F.ground();trail=[];targetTrail=[];mapFit.reset();journey.reset();}
 const signature=s=>[s.frame.source,s.frame.width,s.frame.height].join(':');
 try{savedCal=JSON.parse(localStorage.getItem('garuda-floor-v1'));if(savedCal)$('calConfirm').hidden=false;}catch(e){}
 $('motionToggle').checked=reduced;
@@ -29,7 +30,7 @@ $('feed').onerror=()=>{videoError=true;setTimeout(()=>{$('feed').src='/stream?cl
 $('feed').onload=()=>videoError=false;
 function select(id){
   if(!S)return;const t=S.tracks.find(t=>t.id===id&&t.label==='person');if(!t)return;
-  F.select(id,performance.now());trail=[];targetTrail=[];hadHold=false;
+  F.select(id,performance.now());trail=[];targetTrail=[];journey.select();
   // An explicit selection here always (re)asserts this display's target on the camera.
   targetSync.forget(S,id,performance.now());
 }
@@ -47,7 +48,7 @@ function sendTargetSync(req){const done=ok=>targetSync.done(req.token,ok,perform
 // What this display may say about its target: a click the camera refused comes before identity.
 const selectionStatus=(hints,now)=>Garuda.clickStatus(targetSync.status(S,F.id,now),F.id)||Garuda.identityStatus(S,F.id,hints);
 function clearCalibration(){cal=null;calSignature=null;savedCal=null;calPoints=null;localStorage.removeItem('garuda-floor-v1');$('calConfirm').hidden=true;$('calStatus').textContent='Schematic view. No metric position claim.';F.reset();trail=[];targetTrail=[];}
-$('reset').onclick=()=>{F.reset();hadHold=false;trail=[];targetTrail=[];};
+$('reset').onclick=()=>{F.reset();journey.reset();trail=[];targetTrail=[];};
 $('pause').onclick=()=>{F.paused=!F.paused;F.goodSince=null;};
 $('fault').onclick=()=>{if(F.id===null){$('story').textContent='Select a person first, then test signal loss.';return;}F.fault=true;F.goodSince=null;};
 $('resume').onclick=()=>{F.fault=false;F.goodSince=null;};
@@ -104,9 +105,8 @@ function updateUI(o,now){
   {const r=Garuda.rangeReadout(S,F.id,fresh,caps),box=$('rangeBig');box.hidden=r===null;
    if(r){$('rangeValue').textContent=r.value;$('rangeSource').textContent=r.source;$('rangeBadge').textContent=r.badge;box.dataset.ok=String(r.ok);box.title=stereoText||'';}
    const chip=$('identityChip');chip.hidden=idn===null;if(idn){chip.textContent=idn.text;chip.dataset.level=idn.level;}}
-  if(M==='HOLD'||M==='BRAKE')hadHold=true;
-  const j=F.id===null?1:(M==='BRAKE'||M==='HOLD'?3:(hadHold?4:2));for(let i=1;i<=4;i++)$('j'+i).className=i===j?'active':'';
-  const stories={IDLE:['Movement earns trust.','Choose yourself in the live view. Walk sideways, hide briefly, then return. The simulated vehicle responds to fresh tracking observations.'],ACQUIRE:['A moment to be sure.','Waiting for a stable sequence of confident observations before movement resumes.'],FOLLOW:[hadHold?'Back in view. Back in motion.':'You lead. Intelligence follows.','The selected track drives this simulated vehicle. Camera perception runs on the Pi with Hailo-10H acceleration.'],BRAKE:['Lost vision. Deliberate stop.','Movement is braking to zero. The simulation does not continue toward the old target destination.'],HOLD:['Trust includes knowing when to stop.',F.reason+(F.requiresSelection||idn?.operator||idn?.level==='bad'?'':'. '+(F.paused?'Resume when ready.':F.faceEnabled?'Return requires a clear enrolled-face match; uncertain matches keep the vehicle holding.':S?.stats?.identity?'The camera is looking for the same person by learned appearance; an uncertain match keeps the vehicle holding.':'Waiting for a clear clothing match; similar-looking candidates keep the vehicle holding.')) ]};
+  const j=journey.step(F.id,M,O?O.targetId:F.id);for(let i=1;i<=4;i++)$('j'+i).className=i===j?'active':'';
+  const stories={IDLE:['Movement earns trust.','Choose yourself in the live view. Walk sideways, hide briefly, then return. The simulated vehicle responds to fresh tracking observations.'],ACQUIRE:['A moment to be sure.','Waiting for a stable sequence of confident observations before movement resumes.'],FOLLOW:[journey.held?'Back in view. Back in motion.':'You lead. Intelligence follows.','The selected track drives this simulated vehicle. Camera perception runs on the Pi with Hailo-10H acceleration.'],BRAKE:['Lost vision. Deliberate stop.','Movement is braking to zero. The simulation does not continue toward the old target destination.'],HOLD:['Trust includes knowing when to stop.',F.reason+(F.requiresSelection||idn?.operator||idn?.level==='bad'?'':'. '+(F.paused?'Resume when ready.':F.faceEnabled?'Return requires a clear enrolled-face match; uncertain matches keep the vehicle holding.':S?.stats?.identity?'The camera is looking for the same person by learned appearance; an uncertain match keeps the vehicle holding.':'Waiting for a clear clothing match; similar-looking candidates keep the vehicle holding.')) ]};
   stories.GROUND=['Ready on the ground.','Take off in the page simulation when ready. Choose a person to use Follow.'];
   stories.TAKEOFF=['Taking off.','The simulated vehicle climbs vertically before following the selected target.'];
   stories.LAND=['Coming down.','The simulated vehicle brakes, then descends at its current position. Take off is required to fly again.'];
@@ -180,7 +180,7 @@ function drawOnboard(g,w,h){
   g.textAlign='center';g.fillStyle=col;g.font='700 15px sans-serif';g.fillText(O.valid?O.turn.toUpperCase():'HOLD · ALL SPEEDS ZERO',cx,26);
   g.fillStyle='#afbed1';g.font='11px sans-serif';
   g.fillText(O.valid?(O.range!==null?'Distance '+O.range.toFixed(2)+' m · wanted gap '+(O.gap??'—')+' m · '+O.source:'Forward speed from: '+O.source):O.reason,cx,46);
-  g.fillStyle='#ffbf69';g.font='600 11px sans-serif';g.fillStyle=O.send.real?'#ff6b8b':O.send.sending?'#6de3e1':'#ffbf69';g.fillText(O.send.sending?O.send.banner+' · COMPUTED ON THE PI':O.send.request==='off'?'SHADOW · NOT SENT':O.send.banner.toUpperCase(),cx,h-34);g.textAlign='start';
+  g.fillStyle='#ffbf69';g.font='600 11px sans-serif';g.fillStyle=O.send.real?'#ff6b8b':O.send.sending?'#6de3e1':'#ffbf69';g.fillText(O.send.sending?O.send.banner+' · COMPUTED ON THE PI':O.send.request==='off'?'SHADOW · NOT SENT':O.send.banner.toUpperCase(),cx,66);g.textAlign='start';
 }
 function drawMap(o,now){const {g,w,h}=canvas('map');
   if(O){drawOnboard(g,w,h);return;}

@@ -741,6 +741,22 @@ function trackMark(id,selected,hints,status){
   if(id===selected)return status?.operator?{role:'unsure',text:'NOT CONFIRMED #'+id}:{role:'selected',text:'SELECTED #'+id};
   return {role:'other',text:'PERSON #'+id};
 }
+// Which of the four steps above the picture is highlighted: 1 choose, 2 move, 3 hide, 4 return.
+// Holding means "hidden" only after this person was followed: for a moment after a click the
+// camera still reports the hold, or the person, from before it.
+class Journey{
+  constructor(){this.reset();}
+  reset(){this.followed=this.held=this.holding=false;}
+  // A click that ends a hold is the return itself; any other click starts at the beginning.
+  select(){if(!this.holding)this.reset();}
+  step(id,mode,target){
+    if(id===null||id===undefined){this.reset();return 1;}
+    if((mode==='FOLLOW'||mode==='CIRCLE')&&target===id)this.followed=true;
+    this.holding=this.followed&&(mode==='HOLD'||mode==='BRAKE');
+    if(this.holding)this.held=true;
+    return this.holding?3:this.held?4:2;
+  }
+}
 // The person whose box is under a click, or null. Every box drawn can be clicked: the detector may
 // have missed someone in just this frame. Boxes empty for longer (recent(id) false) come last.
 function personAt(s,x,y,recent){
@@ -917,6 +933,6 @@ class MapFit{
   }
   reset(){this.cur=null;this.smaller={};}
 }
-const api={labFlightStatus,mountOf,onboardView,transmitView,recognise,validPeople,cleanName,depthViews,capabilities,rangeReadout,identityStatus,identityAdvice,returnHints,trackMark,clickStatus,personAt,labView,labControl,labSourceFor,Unlinker,MapFit,cameraLabel,adoptIdentity,TargetSync,LabLink,Flight,ReturnMatcher,similarity,distance,stereo,stereoPoint,StereoRange,PositionSource,LiveGate,LiveDisplay,decodeCloud,cloudPoints,cloudPivot,cloudProjection,renderCloud,homography,project,inside};
+const api={labFlightStatus,mountOf,onboardView,transmitView,recognise,validPeople,cleanName,depthViews,capabilities,rangeReadout,identityStatus,identityAdvice,returnHints,trackMark,clickStatus,personAt,Journey,labView,labControl,labSourceFor,Unlinker,MapFit,cameraLabel,adoptIdentity,TargetSync,LabLink,Flight,ReturnMatcher,similarity,distance,stereo,stereoPoint,StereoRange,PositionSource,LiveGate,LiveDisplay,decodeCloud,cloudPoints,cloudPivot,cloudProjection,renderCloud,homography,project,inside};
 if(typeof module!=='undefined')module.exports=api;root.Garuda=api;
 })(typeof globalThis!=='undefined'?globalThis:this);

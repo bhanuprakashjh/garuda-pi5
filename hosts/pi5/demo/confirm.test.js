@@ -2,7 +2,7 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
-const {Flight,TargetSync,identityStatus,identityAdvice,onboardView,returnHints,trackMark,clickStatus,personAt}=require('./controller');
+const {Flight,TargetSync,identityStatus,identityAdvice,onboardView,returnHints,trackMark,clickStatus,personAt,Journey}=require('./controller');
 const look=(i=0)=>{const a=Array(128).fill(0);a[i]=Math.SQRT1_2;a[64+i]=Math.SQRT1_2;return a;};
 const person=(id,over={})=>({id,label:'person',conf:.9,coasting:false,x:100*id,y:50,w:80,h:300,appearance:look(),...over});
 const block=over=>({target:7,confirmed:false,state:'searching',reason:'',recovery:'operator',basis:'appearance',needs_operator:true,
@@ -213,4 +213,33 @@ test('the page passes a click on a missed box on instead of dropping it',()=>{
   vm.runInNewContext(cut('function select(id){','// Tell the camera which')+';select(9);select(4);',ctx);
   assert.deepEqual(got,[['select',9],['forget',11,9,60]]);
   assert.match(src,/targetSync\.note\(S,/);assert.match(src,/Garuda\.personAt\(S,x,y,/);
+});
+
+// ---- the four steps above the picture ----------------------------------------------------------------
+const steps=(j,id,...modes)=>modes.map(([mode,target=id])=>j.step(id,mode,target));
+test('after the first click the page points at step 2, although the camera still says HOLD for a moment',()=>{
+  const j=new Journey();assert.deepEqual(steps(j,null,['IDLE'],['HOLD']),[1,1]);
+  j.select();assert.deepEqual(steps(j,7,['HOLD'],['ACQUIRE'],['HOLD'],['FOLLOW'],['FOLLOW']),[2,2,2,2,2]);
+  assert.equal(j.held,false);
+});
+test('hiding is step 3; coming back, with or without a click, is step 4',()=>{
+  for(const click of [false,true])for(const id of [7,9]){
+    const j=new Journey();j.select();steps(j,7,['FOLLOW']);
+    assert.deepEqual(steps(j,7,['HOLD'],['BRAKE']),[3,3]);
+    if(click)j.select();
+    assert.deepEqual(steps(j,click?id:7,['HOLD'],['FOLLOW'],['CIRCLE']),[3,4,4]);assert.equal(j.held,true);
+  }
+});
+test('choosing somebody else while following starts at step 2 again',()=>{
+  const j=new Journey();j.select();steps(j,7,['FOLLOW'],['HOLD'],['FOLLOW']);j.select();
+  assert.deepEqual(steps(j,9,['FOLLOW',7],['HOLD',7],['HOLD'],['FOLLOW']),[2,2,2,2]);        // the old person's last frames do not count
+  j.reset();assert.deepEqual(steps(j,null,['IDLE']),[1]);assert.equal(j.held,false);
+});
+test('the page takes its step from there',()=>{
+  const src=fs.readFileSync(path.join(__dirname,'app.js'),'utf8');
+  assert.match(src,/journey=new Garuda\.Journey\(\)/);assert.match(src,/journey\.step\(F\.id,M,O\?O\.targetId:F\.id\)/);assert.doesNotMatch(src,/hadHold/);
+});
+test('the picture comes before the settings on the page',()=>{
+  for(const [file,panel] of [['controls.js','controlPanel'],['flight-setup.js','section']])
+    assert.match(fs.readFileSync(path.join(__dirname,file),'utf8'),new RegExp("querySelector\\('\\.stage'\\)\\.after\\("+panel+"\\)"),file);
 });
