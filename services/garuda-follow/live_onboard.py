@@ -13,8 +13,12 @@ from urllib.request import Request, urlopen
 from onboard_source import finite, horizontal
 
 
+MAX_AGE_MS = 400
+MAX_UNSEEN_MS = 150     # a turn may outlive the last sight of the person by this much, forward motion never
+
+
 def validate(snapshot, age_ms, progress_ms):
-    if not all(finite(v) and 0 <= v <= 400 for v in (age_ms, progress_ms)):
+    if not all(finite(v) and 0 <= v <= MAX_AGE_MS for v in (age_ms, progress_ms)):
         return None, 'Live command stale'
     if snapshot.get('error') or snapshot.get('paused'):
         return None, 'Live source unavailable'
@@ -28,15 +32,21 @@ def validate(snapshot, age_ms, progress_ms):
         or not isinstance(stats.get('instance'),str) or not stats['instance']
         or o.get('frame_seq')!=frame['seq'] or o.get('frame_epoch')!=frame['epoch'] or o.get('instance')!=stats['instance']):
         return None, 'Command frame or detector mismatch'
+    # The camera computer declares a missed detection; the picture and identity must say the same.
+    missed='unseen_ms' in o
+    if missed and (not finite(o['unseen_ms']) or not 0<o['unseen_ms']<=MAX_UNSEEN_MS or o.get('forward_vel')!=0):
+        return None, 'Command exceeds independent limits'
+    if missed and age_ms+o['unseen_ms']>MAX_AGE_MS:return None, 'Live command stale'
     tid=o.get('target_id')
-    if type(tid) is not int or lock.get('id')!=tid or lock.get('coasting') is not False:
+    if type(tid) is not int or lock.get('id')!=tid or lock.get('coasting') is not missed:
         return None, 'Camera selection mismatch'
     t=next((t for t in snapshot.get('tracks',[]) if t.get('id')==tid),None)
-    if not t or t.get('label')!='person' or t.get('coasting') is not False or not finite(t.get('conf')) or t['conf']<.5:
+    if not t or t.get('label')!='person' or t.get('coasting') is not missed or not finite(t.get('conf')) or t['conf']<.5:
         return None, 'Selected person not observed confidently'
     identity=stats.get('identity')
-    if identity is not None and (not isinstance(identity,dict) or identity.get('confirmed') is not True
-        or identity.get('state')!='tracking' or identity.get('target')!=tid
+    held=isinstance(identity,dict) and (identity.get('state')=='searching' and identity.get('needs_operator') is False if missed
+        else identity.get('confirmed') is True and identity.get('state')=='tracking')
+    if (missed or identity is not None) and (not held or identity.get('target')!=tid
         or identity.get('frame_seq')!=frame['seq'] or identity.get('frame_epoch')!=frame['epoch']
         or identity.get('instance')!=stats['instance']):
         return None, 'Identity does not confirm this frame'

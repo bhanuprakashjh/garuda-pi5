@@ -59,17 +59,23 @@ def onboard_obs(tracks_full, lock_id, coasting, frame_w, frame_h, age_ms, identi
     ident = None
     if identity is not None:
         ident = bool(identity.get("confirmed")) and identity.get("state") == "tracking" and identity.get("target") == lock_id
+    # A frame without the person is no proof of who they are, but it is not a loss either until the
+    # identity owner says so. Only "still looking, nobody needs to click" counts as held.
+    held = (identity is not None and identity.get("target") == lock_id and identity.get("needs_operator") is False
+            and identity.get("state") == "searching")
     return {"frame_w": frame_w, "frame_h": frame_h, "age_ms": age_ms, "target": target, "identity": ident,
+            "identity_lost": not (ident or held),
             "range_source": source, "stereo": stereo if source == "stereo" else None}
 
 
 def fresh_onboard(block, age_ms, limit_ms):
     """The published command must not outlive its frame: once the frame is older than the
-    command's own age limit, readers get a HOLD instead of the last speeds."""
+    command's own age limit, readers get a HOLD instead of the last speeds. For a turn that goes
+    on through a missed detection the age counts from the frame in which the person was seen."""
     if block is None:
         return None
     out = dict(block, transmit=False)
-    if not isinstance(age_ms, (int, float)) or age_ms > limit_ms:
+    if not isinstance(age_ms, (int, float)) or age_ms + (block.get("unseen_ms") or 0.0) > limit_ms:
         out.update(valid=False, reason="stale frame", yaw_rate=0.0, forward_vel=0.0, vertical_vel=0.0,
                    forward_reason="hold", range_m=None)
     return out

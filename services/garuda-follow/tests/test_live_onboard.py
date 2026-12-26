@@ -134,3 +134,40 @@ def test_late_feedback_error_cannot_invalidate_a_new_request():
     assert status.take_error(('pi',2)) is None
     status.last=-math.inf;status.send('http://pi')
     assert 'old request' in status.take_error(('pi',1))
+
+
+def missed(camera='cm3',**over):
+    """The person was missed in this frame and the camera computer says so: only the turn goes on."""
+    s=snapshot(5,1,'sim',camera);s['lock'].update(coasting=True);s['tracks'][0].update(coasting=True)
+    s['onboard'].update(forward_vel=0.,range_m=None,unseen_ms=67.);s['onboard'].update(over)
+    s['stats']['identity']=dict(confirmed=False,state='searching',needs_operator=False,target=7,
+        frame_seq=5,frame_epoch='camera-1',instance='pi-1')
+    return s
+
+
+@pytest.mark.parametrize('camera',['cm3','oak'])
+def test_a_declared_missed_frame_keeps_only_the_turn(camera):
+    o,why=validate(missed(camera),100,20)
+    assert why is None and o['yaw_rate']==.2 and o['forward_vel']==0
+    g=active();assert g.evaluate(missed(),100,20,True) is not None
+    assert g.evaluate(snapshot(6,1,'sim'),50,50,True) is not None       # no new request needed afterwards
+
+
+@pytest.mark.parametrize('change',[
+    lambda s:s['onboard'].update(unseen_ms=151.),lambda s:s['onboard'].update(unseen_ms=0.),
+    lambda s:s['onboard'].update(unseen_ms=math.nan),lambda s:s['onboard'].update(unseen_ms=True),
+    lambda s:s['onboard'].update(forward_vel=.1),lambda s:s['onboard'].update(forward_vel=-.1),
+    lambda s:s['onboard'].update(yaw_rate=.51),lambda s:s['onboard'].pop('unseen_ms'),
+    lambda s:s['lock'].update(coasting=False),lambda s:s['tracks'][0].update(coasting=False),
+    lambda s:s['tracks'][0].update(conf=.49),lambda s:s['tracks'].clear(),lambda s:s['lock'].update(id=8),
+    lambda s:s['stats']['identity'].update(needs_operator=True),lambda s:s['stats']['identity'].pop('needs_operator'),
+    lambda s:s['stats']['identity'].update(state='ambiguous'),lambda s:s['stats']['identity'].update(target=8),
+    lambda s:s['stats']['identity'].update(frame_seq=4),lambda s:s['stats'].pop('identity'),
+])
+def test_a_missed_frame_is_refused_unless_every_part_agrees(change):
+    s=missed();change(s);assert validate(s,100,20)[0] is None
+
+
+def test_a_person_is_never_followed_on_an_observation_older_than_the_age_limit():
+    assert validate(missed(unseen_ms=140.),250,20)[0] is not None
+    assert validate(missed(unseen_ms=140.),270,20)[0] is None

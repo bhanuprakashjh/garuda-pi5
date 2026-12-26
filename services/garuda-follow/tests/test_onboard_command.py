@@ -179,3 +179,81 @@ def test_reaching_the_gap_still_ramps_down():
         f.step(obs(), t)
     eased = f.step(obs(stereo={"status": "ok", "z_m": CFG.gap_m, "reason": "ok"}), t + 1 / 15)
     assert 0 < eased["forward_vel"] < CFG.max_forward_vel and eased["forward_reason"] == "ok"
+
+
+# ---- a missed detection or two while turning -------------------------------------------------------
+FRAME = 1 / 15
+
+
+def turning(f, frames=20):
+    """A person off to the right, followed until the turn is at full rate. Returns (time, rate)."""
+    t = 10.0
+    for _ in range(frames):
+        t += FRAME
+        out = f.step(obs(target=box(x=1050), identity=True), t)
+    assert out["valid"] and out["yaw_rate"] > 0.4 and "unseen_ms" not in out
+    return t, out["yaw_rate"]
+
+
+def missed(**over):
+    return obs(**{"target": box(x=1050, coasting=True), "identity": False, "identity_lost": False, **over})
+
+
+def test_the_turn_continues_through_two_missed_frames_and_no_further():
+    f = OnboardFollower()
+    t, rate = turning(f)
+    for n in (1, 2):
+        out = f.step(missed(), t + n * FRAME)
+        assert out["valid"] and out["yaw_rate"] == rate and out["target_id"] == 7
+        assert out["forward_vel"] == 0.0 and out["vertical_vel"] == 0.0 and out["range_m"] is None
+        assert out["unseen_ms"] == pytest.approx(n * FRAME * 1000)
+    third = f.step(missed(), t + 3 * FRAME)
+    assert not third["valid"] and third["yaw_rate"] == 0.0
+    again = f.step(obs(target=box(x=1050), identity=True), t + 4 * FRAME)
+    assert again["yaw_rate"] <= CFG.max_yaw_accel * FRAME + 1e-9          # a real stop starts again from zero
+
+
+def test_the_turn_is_not_slowed_when_the_person_is_seen_again():
+    f = OnboardFollower()
+    t, rate = turning(f)
+    f.step(missed(), t + FRAME)
+    out = f.step(obs(target=box(x=1050), identity=True), t + 2 * FRAME)
+    assert out["yaw_rate"] == pytest.approx(rate) and "unseen_ms" not in out
+
+
+def test_forward_motion_never_continues_through_a_missed_frame():
+    f, t = OnboardFollower(), 10.0
+    for _ in range(40):
+        t += FRAME
+        out = f.step(obs(identity=True), t)
+    assert out["forward_vel"] == pytest.approx(CFG.max_forward_vel)
+    assert f.step(missed(target=box(coasting=True)), t + FRAME)["forward_vel"] == 0.0
+    assert f.step(obs(identity=True), t + 2 * FRAME)["forward_vel"] <= CFG.max_accel * FRAME + 1e-9
+
+
+@pytest.mark.parametrize("change", [
+    {"identity_lost": True},                                   # the operator has to choose again
+    {"identity_lost": None},                                   # the caller does not say
+    {"target": dict(box(x=1050, coasting=True), id=8)},        # somebody else
+    {"target": None}, {"age_ms": 401}, {"age_ms": None}])
+def test_a_missed_frame_is_not_bridged_when_anything_else_is_wrong(change):
+    f = OnboardFollower()
+    t, _ = turning(f)
+    out = f.step(missed(**change), t + FRAME)
+    assert not out["valid"] and out["yaw_rate"] == 0.0
+    assert not f.step(missed(), t + 2 * FRAME)["valid"]        # and the next miss has nothing to continue
+
+
+def test_nothing_is_bridged_before_the_person_was_followed_or_after_a_reset():
+    f = OnboardFollower()
+    assert not f.step(missed(), 10.0)["valid"]
+    t, _ = turning(f)
+    f.reset()
+    assert not f.step(missed(), t + FRAME)["valid"]
+
+
+def test_the_bridge_counts_from_when_the_person_was_seen_not_from_when_the_frame_was_handled():
+    f = OnboardFollower()
+    t, _ = turning(f)                                          # frames 80 ms old
+    assert f.step(missed(age_ms=20), t + FRAME)["unseen_ms"] == pytest.approx(FRAME * 1000 + 60)
+    assert not f.step(missed(age_ms=20), t + 2 * FRAME)["valid"]           # 193 ms since they were seen

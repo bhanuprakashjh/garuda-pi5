@@ -603,10 +603,30 @@ def test_a_dropped_detection_or_two_resumes_without_the_operator(aboard, reid):
     g, det, start = aboard
     page, tid = start(reid)
     det.empty = True
-    assert not any(s["onboard"]["valid"] for s in page.frames(2))
+    assert all(s["stats"]["identity"]["confirmed"] is False for s in page.frames(2))
     det.empty = False
     s = page.frames(8)[-1]
     assert s["onboard"]["valid"] and s["onboard"]["target_id"] == tid
+
+
+@pytest.mark.parametrize("reid", [False, True])
+def test_the_turn_goes_on_through_a_missed_detection_and_the_bridge_accepts_it(aboard, reid):
+    """What the yaw bridge reads: one or two missed detections must not stop the turn, a third does."""
+    from live_onboard import validate
+    g, det, start = aboard
+    det.people = [Det(x=960)]                            # well to the right: the vehicle is turning
+    page, tid = start(reid)
+    rate = page.frames(10)[-1]["onboard"]["yaw_rate"]
+    assert rate > 0.3
+    det.empty = True
+    seen = page.frames(4)
+    det.empty = False
+    for s in seen[:2]:
+        o, why = validate(s, s["age_ms"], 0)
+        assert s["lock"]["coasting"] is True and why is None
+        assert o["target_id"] == tid and o["yaw_rate"] == pytest.approx(rate, abs=.02) and o["forward_vel"] == 0.0
+    for s in seen[2:]:
+        assert validate(s, s["age_ms"], 0)[0] is None and s["onboard"]["yaw_rate"] == 0.0
 
 
 @pytest.mark.parametrize("reid", [False, True])

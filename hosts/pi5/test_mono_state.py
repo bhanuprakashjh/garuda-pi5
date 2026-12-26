@@ -197,6 +197,23 @@ def test_onboard_target_and_identity_mapping():
     assert onboard_obs(ROWS, 7, False, 1280, 720, 50, None, caps, None)["target"] is None
 
 
+def test_a_missed_frame_says_whether_the_person_is_still_held():
+    """The turn may go on through a missed detection only while no operator is needed."""
+    caps = capabilities("csi", False, False, None, "vehicle")
+    lost = lambda ident: onboard_obs(ROWS, 7, True, 1280, 720, 50, ident, caps, None, True)["identity_lost"]
+    held = {"target": 7, "confirmed": False, "state": "searching", "needs_operator": False}
+    assert lost(held) is False
+    for bad in (None, dict(held, needs_operator=True), dict(held, needs_operator=None), dict(held, target=3),
+                dict(held, state="ambiguous"), dict(held, state="expired")):
+        assert lost(bad) is True
+
+
+def test_the_age_of_a_command_counts_from_when_the_person_was_seen():
+    block = {"valid": True, "reason": "turning on", "yaw_rate": 0.2, "forward_vel": 0.0, "unseen_ms": 130.0}
+    assert fresh_onboard(block, 260, 400)["valid"] is True
+    assert fresh_onboard(block, 280, 400)["valid"] is False
+
+
 def test_published_command_does_not_outlive_its_frame():
     block = {"valid": True, "reason": "tracking", "yaw_rate": 0.2, "forward_vel": 0.5, "vertical_vel": 0.0,
              "range_m": 3.0, "forward_reason": "ok", "transmit": True}
