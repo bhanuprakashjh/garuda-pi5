@@ -1,0 +1,18 @@
+GARUDA • CHENNAI EVALUATION 1.2
+
+Extract the whole folder on a laptop. Double-click START-HERE.html.
+No installation is needed for the browser exercises. Keep Desktop together.
+
+Desktop/Chennai-guide.pdf    Indoor exercises, unknown sites and feedback
+Pi-bench-guide.pdf           Pi setup, three workloads, repeat runs and restore
+Desktop/Indoor-review.mp4    Six recorded GPS-free simulations
+Pi/                          Copy just this folder to the provisioned bench Pi
+RELEASE.md                   Inputs, local packaging changes and limitations
+SHA256SUMS                   File hashes relative to this folder
+
+Do not install this kit on an aircraft. Pi tests require propellers removed,
+vehicle battery out and the flight controller and its data links disconnected.
+No hardware is needed to view the results or run the browser exercises.
+
+Send a separate private results ZIP with the two collected summaries, desk
+reports and notes. Do not send raw data, personal details or the kit itself.

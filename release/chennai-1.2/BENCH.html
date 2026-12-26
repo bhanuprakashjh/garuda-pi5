@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Garuda 1.2 • Pi 5 bench procedure</title>
+<style>
+*{box-sizing:border-box}body{max-width:910px;background:#ecf3f5;color:#193547;font:17px/1.55 system-ui,sans-serif;margin:auto;padding:24px}
+header,section{background:white;padding:32px 40px;border-radius:12px;margin:14px 0}header{background:#11293c;color:#eaf4ff}
+header a{color:#82e0d5}h1{line-height:1.1;font-size:37px;margin:18px 0}h2{font-size:27px;line-height:1.2;margin:7px 0 13px}h3{font-size:19px;color:#0a6963}
+small{letter-spacing:1px;font-weight:bold;color:#06766b}a{color:#075d80}aside{background:#edf9f6;border-left:4px solid #077d71;padding:14px;margin:14px 0}aside.warn{border-color:#d57832;background:#fff2e4;color:#693c17}
+pre,code{font:14px/1.45 ui-monospace,'DejaVu Sans Mono',monospace;white-space:pre-wrap;overflow-wrap:anywhere}pre{background:#102637;color:#e5f5f8;padding:14px 17px;border-radius:8px}
+li{margin-bottom:9px}th,td{border-bottom:1px solid #cadde2;text-align:left;vertical-align:top;padding:9px}th{background:#e3f3f4}
+table{border-collapse:collapse;width:100%;font-size:.93em}header p{margin-bottom:0}
+@media(max-width:640px){body{padding:6px}section,header{padding:16px}th,td{padding:5px}}
+@page{size:A4;margin:14mm}@media print{body{padding:0;background:white;font-size:10.5pt}header,section{padding:0;margin:0;background:white;color:#193547}header{display:none}section{break-after:page}section:last-of-type{break-after:auto}h2{font-size:18pt}h3{font-size:12pt}pre,code{font-size:9pt}pre,aside{padding:8px;color:#122838;background:#eff5f7}tr,pre,aside{break-inside:avoid}small:before{content:'GARUDA 1.2   /   BENCH ONLY    •    '}}
+@media print{section:last-of-type{line-height:1.35}section:last-of-type th,section:last-of-type td{padding:6px}section:last-of-type h3{margin:10px 0}}
+</style></head>
+<body><header><a href="START-HERE.html">← Chennai kit 1.2</a><h1>Pi 5 bench procedure</h1>
+<p>Plan for 27 minutes of timed runs plus setup, cooldown and a separate VIO build if needed. Print this page for the bench. Follow the sections in order.</p></header>
+<section><small>01 &nbsp; / &nbsp; BEFORE YOU START</small><h2>Confirm the setup and preserve the working build</h2>
+<aside class="warn"><b>Bench only.</b> Remove propellers, disconnect the vehicle battery, unplug the flight controller and disconnect every flight data link. Use the team's approved separate bench power. The bridge and all command senders must be stopped. Leave flight software and settings alone. Stop if you cannot verify isolation.</aside>
+<p>This kit supports the existing Garuda Pi 5 setup. You need 64-bit Pi OS, the installed camera and Hailo environment, the correct model files and active cooling. It does not provision a bare Pi. The desktop simulator is independent. Leave the indoor guide's detached-camera exercise for a separate session.</p>
+<table><tr><th>Group</th><th>What runs on the Pi</th><th>Attempts</th></tr>
+<tr><td>1</td><td>Research camera using the booth camera settings. ReID off. This measures a baseline for this code revision.</td><td>1A, 1B, 1C</td></tr>
+<tr><td>2</td><td>Same camera plus four OSNet person crops. A single visible person can be cropped four times to load the accelerator.</td><td>2A, 2B, 2C</td></tr>
+<tr><td>3</td><td>Group 2 plus paced stereo and IMU replay through Basalt. Run the laptop timing probe during each attempt.</td><td>3A, 3B, 3C</td></tr></table>
+<h3>Prepare the two computers</h3>
+<ol><li>Extract the full ZIP on the laptop. Copy the entire <b>Pi</b> folder to a new <code>~/garuda-bench-1.2</code> directory on the Pi. Keep the directory structure. Do not copy these files over <code>~/garuda-sdk-deploy</code>, <code>~/chennai-oak</code> or <code>~/booth</code>.</li>
+<li>Use the existing <code>garuda</code> account. On the Pi, run the commands below. Record which services are active and which camera is fitted. An inactive or absent preview service may be normal for CSI. For OAK the booth's camera owner must already work.</li></ol>
+<pre>cd ~/garuda-bench-1.2
+systemctl is-active garuda-mono garuda-oak garuda-oak-preview
+python3 session.py check 1
+python3 session.py check 2</pre>
+<p>If group 2 lacks <code>osnet_x1_0.hef</code>, defer groups 2 and 3. Models are excluded. Use only approved, compatible existing model files. If the camera configuration, mount, environment, power or sender checks fail, keep the message and resolve it on the bench first.</p>
+<aside>Use Python 3 on both computers. <b>Pi</b> means run commands from <code>~/garuda-bench-1.2</code>. <b>Laptop</b> means run commands from the extracted kit root. Windows users can substitute <code>py -3</code> for <code>python3</code> on the laptop.</aside>
+</section>
+<section><small>02 &nbsp; / &nbsp; GROUP 3 PREPARATION ONLY</small><h2>Prepare one replay before the timed runs</h2>
+<p>Skip to section 03 if running groups 1 and 2 only. For group 3 you need the existing OAK-D Pro environment and a complete, consented recording. Keep the installed OAK owner and its configuration in place. The VIO source and build scripts are included under Pi/VIO.</p>
+<h3>Check the environment</h3>
+<pre>cd ~/garuda-bench-1.2
+df -h "$HOME"
+~/.venvs/oak-bringup-3.12.1/bin/python -c 'import depthai; print(depthai.__version__)'
+ls ~/garuda-vio-build/basalt/build/release/garuda_vio_live
+ls ~/garuda-vio-build/config/oak-shipped.json</pre>
+<p>If a compatible ARM runner and configuration already exist, reuse them. Otherwise allow approximately 75 minutes on the reference Pi, network access for source and dependencies, several GB of build storage and active cooling. The builder lists missing packages. Review any system changes separately. A successful build prints BUILD_OK.</p>
+<pre>bash VIO/hosts/pi5/vio/build_basalt.sh</pre>
+<h3>Use an existing load-test or make a fresh recording</h3>
+<p>Check for <code>~/garuda-vio/sessions/load-test/session.json</code>. If complete, made with the right camera and at least 200 s long, reuse it. If an existing session needs replacement, keep it intact. Use <code>export GARUDA_VIO_DATA="$HOME/garuda-vio-alt"</code> in both Pi terminals before recording, checking and measuring.</p>
+<aside class="warn">Close foreground camera tools. Keep the flight controller disconnected. Record only a permitted, empty area without private material. The record command requests sudo for a temporary systemd job. It temporarily stops the active camera services among garuda-mono, garuda-oak and garuda-oak-preview and requests their restoration at exit.</aside>
+<pre>python3 session.py record
+systemctl is-active garuda-mono garuda-oak garuda-oak-preview
+python3 session.py check 3</pre>
+<p>Start and end still. Use a well-lit textured space and a supported camera with safe cable slack. Move slowly with the handheld camera if the setup permits. Verify the original services actually returned. Check session.json for completion, exposure and sequence gaps. Keep the images on the Pi.</p>
+<aside>Recording owns the OAK exclusively. During the later load test Basalt reads the recorded images from storage. Its reported latency starts at solver handoff. Simultaneous live OAK capture for both pipelines, map accuracy, navigation and landing are outside this test.</aside>
+</section>
+<section><small>03 &nbsp; / &nbsp; TIMED TESTS</small><h2>Run each workload three times</h2>
+<p>Each attempt is 180 seconds. Use one browser tab, a single consenting participant, consistent framing, lighting, network, camera settings and cooling. Keep the subject visible throughout. Repeated crops approximate compute load. They do not simulate crowd identity errors.</p>
+<h3>Pi terminal A &nbsp; / &nbsp; Camera</h3>
+<p>Note the initial service state. If garuda-mono was active, pause it for this bench session. Keep the current OAK owner running for an OAK booth. Start the foreground process for group 1.</p>
+<pre>cd ~/garuda-bench-1.2
+sudo systemctl stop garuda-mono
+python3 session.py camera 1</pre>
+<p>On the laptop, connect to the isolated bench network and open <code>http://10.43.0.1:8098/demo</code> or the team's actual Pi address. Reload after a camera restart. Select the visible person. If the page answers <b>CLICK NOT ACCEPTED</b>, the detector missed the person in exactly that frame. Click again. Confirm that the displayed camera is correct. Leave the video tab open. Do not enable a vehicle or simulator link.</p>
+<h3>Pi terminal B &nbsp; / &nbsp; Measurement</h3>
+<pre>cd ~/garuda-bench-1.2
+python3 session.py measure 1A</pre>
+<p>Wait until the report prints. A run starts below 75 °C. Above 60 °C it is marked as a warm start, so compare it with other warm runs only. Give the Pi the same pause before each trial. Repeat with <b>1B</b> and <b>1C</b>. In terminal A stop the foreground camera with Ctrl+C. Restart using <code>python3 session.py camera 2</code>, reload and select again. Measure <b>2A, 2B, 2C</b>. For group 3 use <code>python3 session.py camera 3</code> and <b>3A, 3B, 3C</b>. Each group 3 measurement starts and stops its own replay. The foreground camera is the same in groups 2 and 3.</p>
+<h3>Laptop &nbsp; / &nbsp; During each group 3 measurement</h3>
+<pre>python3 Pi/session.py click 3A</pre>
+<p>Start this 60-second probe about 15 seconds after the Pi starts measuring. Match the label for 3B and 3C. For another address append <code>--base http://PI_ADDRESS:8098</code> using the real address. It estimates timing from network and camera state. It sends no clicks. Note any actual rejected clicks separately.</p>
+<aside class="warn">Stop on unsafe conditions, loss of isolation or unusual heat. Interrupt terminal B, then terminal A. Restore the original services as described in section 04, even after errors. For any repeated attempt choose a fresh letter such as 3D. Keep the original record.</aside>
+</section>
+<section><small>04 &nbsp; / &nbsp; RESTORE AND REPORT</small><h2>Restore the original state before leaving</h2>
+<p>Confirm terminal B has finished. Stop the foreground camera with Ctrl+C in terminal A. If garuda-mono was active originally, restore it with the first command. Leave originally inactive services inactive. Compare the service states with your initial notes and confirm the normal camera picture has returned. Leave the bridge stopped and the aircraft disconnected.</p>
+<pre>sudo systemctl start garuda-mono
+systemctl is-active garuda-mono garuda-oak garuda-oak-preview</pre>
+<p>For a recovery problem, keep the bench isolated and notify the local maintainer. Do not reinstall the working software or change the flight controller.</p>
+<h3>Collect on the Pi</h3>
+<pre>cd ~/garuda-bench-1.2
+python3 session.py collect pi "$HOME/Pi-summary.json"</pre>
+<p>Copy only Pi-summary.json back to the laptop. On the laptop, if the network probe ran, use the command below. Both collectors read the current user's <code>garuda-results-1.2</code> folder in their home directory. For later sessions use unused attempt letters and a new summary filename. Summaries include earlier saved attempts in this folder.</p>
+<pre>python3 Pi/session.py collect laptop Laptop-summary.json</pre>
+<p>Open <a href="START-HERE.html">Start Here</a> and select both files together. Look at the table and open the JSON in a text editor for per-case CPU, free memory, selection counts, temperatures, VIO states and timing. Use the <a href="Desktop/FIELD.html">venue log</a> for hardware details and observations. Include a list of incomplete or skipped runs.</p>
+<table><tr><th>Flag or symptom</th><th>Interpretation</th></tr>
+<tr><td>Missed frames, missed twice in a row, longest miss</td><td>How often the detector did not find the selected person although they stood in the picture. These numbers only count if the person really stayed in view. Two misses in a row matter most in groups 2 and 3, where the camera then checks who came back before it follows again.</td></tr>
+<tr><td>Result age</td><td>Time from taking the picture to the finished result, for every new result. The simulations assumed 100 ms.</td></tr>
+<tr><td>selection lost</td><td>The camera stopped following and asked for a click. Note what happened at that time.</td></tr>
+<tr><td>person often out of view</td><td>More than one frame in ten shows nobody. Repeat with the person in view.</td></tr>
+<tr><td>partial four crop load</td><td>Fewer than nine in ten frames with a person had all four crops. The load was lower than intended.</td></tr>
+<tr><td>warm start</td><td>The Pi was between 60 and 75 °C at the start. The run counts.</td></tr>
+<tr><td>vio stopped by heat, vio program failed</td><td>The replay ended itself at 80 °C or was stopped at 83 °C, or it stopped with an error. Improve the cooling and repeat, or report the error text. The load after that moment was the camera alone.</td></tr>
+<tr><td>Partial or missing data</td><td>Repeat under a fresh ID. Zero observed gaps during an outage has no useful meaning.</td></tr>
+<tr><td>Capture gap or restart</td><td>A gap above 300 ms can require a new selection. Check the event sequence. Monitor sampling may also miss frames.</td></tr>
+<tr><td>Power, heat or stale result</td><td>Investigate any throttle flag, unknown power data or high result age. Keep unsuccessful runs in the return.</td></tr>
+<tr><td>ReID or VIO missing</td><td>Check the selected subject, four-crop count, replay length and the local error log. No full-load conclusion is possible from an incomplete replay.</td></tr>
+<tr><td>Estimated late clicks</td><td>The age estimate exceeded 700 ms. This probe omits video display delay. A visibility gap can invalidate an earlier click too.</td></tr></table>
+<aside>Return only the approved summaries and observations privately. No raw recordings, workload logs, calibration files, real floor plans or shell histories belong in the results ZIP.</aside>
+</section></body></html>

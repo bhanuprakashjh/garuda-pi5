@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; object-src 'none'">
+<title>Garuda • Chennai evaluation kit</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;padding:27px 26px 42px;max-width:1200px;background:#091624;color:#e5f1fa;font:16px/1.55 system-ui,sans-serif}
+header,nav,.row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px}
+b,small{color:#75e5ce}small{display:block;font-size:12px;font-weight:750;text-transform:uppercase;letter-spacing:2px}
+h1,h2,h3,p{margin:0 0 13px}h1{font-size:clamp(34px,4.8vw,57px);letter-spacing:-2px;line-height:1.05}h2{font-size:23px;letter-spacing:-.6px}h3{font-size:18px}p,li{color:#c0d2e1}
+header>span{padding:5px 12px;border:1px solid #7e5d41;border-radius:6px;color:#ffbf87;font-weight:bold;font-size:13px}
+.feature,.cols{display:grid;grid-template-columns:1fr 1fr;gap:22px;align-items:stretch}.feature{grid-template-columns:1fr 1.12fr;align-items:center;margin:28px 0}
+img{display:block;width:100%;border-radius:12px}
+article,section{border:1px solid #2a4559;border-radius:16px;padding:23px;background:#102537}
+section{margin-top:20px}article small,section small{margin-bottom:6px}
+a{color:#93d8ff;text-underline-offset:4px}nav{justify-content:flex-start}a.btn,label{display:inline-block;text-decoration:none;background:#77ead3;color:#082924;border-radius:7px;font-weight:700;padding:9px 14px;cursor:pointer}
+label:focus-within{outline:2px solid #ffbf87}li{margin-bottom:6px}ol{padding-left:22px}code{font-size:.92em;overflow-wrap:anywhere}
+.note{border-left:3px solid #ffb677;padding-left:14px;color:#ffcea2;margin-top:17px;font-size:15px}.muted,footer{font-size:14px;color:#9dbace}footer{margin-top:20px}
+input{width:1px;height:1px;opacity:0;position:absolute}.scroll{overflow:auto}table{border-collapse:collapse;width:100%;font-size:14px;margin:12px 0}
+td,th{border-bottom:1px solid #305369;text-align:left;padding:9px 11px;white-space:nowrap}td:last-child{white-space:normal;min-width:145px}th{color:#83dcca}#status{overflow-wrap:anywhere;font-size:15px;color:#ffbf87;margin:9px 0}#status:empty{display:none}
+@media(max-width:800px){.cols,.feature{display:block}article{margin-bottom:14px}body{padding:18px}.feature{margin:22px 0}img{margin-top:20px}}
+</style></head>
+<body><header><small>GARUDA &nbsp; / &nbsp; CHENNAI &nbsp; &nbsp; 1.2 &nbsp; • &nbsp; 26 DEC 2026</small><span>SIMULATION &amp; BENCH ONLY</span></header>
+<main>
+<div class="feature"><div><h1>Indoor evaluation</h1><p>Start with the laptop. Use the Pi 5 section when the provisioned bench hardware is available. Keep the flight controller disconnected throughout.</p>
+<nav><a class="btn" href="Desktop/Indoor-review.mp4">Watch the six trials</a><a href="Desktop/Chennai-guide.pdf">Indoor guide · 13 pages</a></nav>
+</div><a href="Desktop/Indoor-review.mp4"><img src="Desktop/images/loop.jpg" alt="Gazebo flight review showing simulated stereo and recorded return to Home"></a></div>
+<div class="cols">
+<article><small>01 &nbsp; / &nbsp; Laptop only</small><h2>Survey, plan and return</h2><p>Run 15 browser exercises offline. Review a blocked corridor and stale positions. Sketch an unfamiliar room and mark hazards.</p>
+<nav><a class="btn" href="Desktop/START.html">Open simulator</a><a href="Desktop/ROUTE.html">Gazebo request</a></nav>
+<p class="muted" style="margin-top:15px">The browser uses ideal motion. The video shows separate PX4 and Gazebo runs. The editor exports requests for a Linux simulator.</p></article>
+<article><small>02 &nbsp; / &nbsp; Raspberry Pi 5</small><h2>Measure the camera workload</h2><p>Use the separate Pi folder for the baseline, four ReID crops and recorded VIO replay. Check timing, temperature and throttling.</p>
+<nav><a class="btn" href="BENCH.html">Pi test guide</a><a href="Pi-bench-guide.pdf">Print PDF</a><a href="Desktop/FIELD.html">Venue &amp; bench log</a></nav>
+<p class="note">Propellers removed, vehicle battery out, flight controller and its data links disconnected. No flight services or senders running. No hardware is required for section 01.</p></article></div>
+<section><div class="row"><div><small>03 &nbsp; / &nbsp; Check the returns</small><h2>Pi and laptop reports</h2></div>
+<label>Choose report files<input type="file" id="pick" multiple accept=".json"></label></div>
+<p>Choose the Pi and laptop JSON summaries together. Files stay local. The table flags issues for review. Use <a href="Desktop/START.html">Replay JSON</a> for individual browser cases.</p>
+<p id="status" role="status"></p><div class="scroll" id="results"></div>
+<p class="muted">The Pi measures processed frames, capture gaps, how often the detector missed the selected person and how old each result was. The laptop estimates click timing from data arrival and network round trips. A clean report does not establish real indoor flight readiness.</p>
+</section>
+<section><small>04 &nbsp; / &nbsp; Private handover</small><h2>Return one results ZIP</h2>
+<ol><li>Put the two summaries, your desktop test reports and venue observations in separate folders. Include failed attempts. Exclude raw camera captures, operating-system logs and the example files.</li>
+<li>Include a note with the kit version, site code, Pi model, RAM, cooling, camera, conditions and any tests you skipped. Keep personal details out.</li>
+<li>Send the results through the approved private channel to the project owner. No screen uploads anything. Do not attach venue or camera data to a public GitHub issue.</li></ol>
+</section></main>
+<footer><a href="RELEASE.md">Release contents &amp; limits</a> &nbsp; · &nbsp; <a href="Desktop/ENGINEERING.md">Gazebo reproduction</a> &nbsp; · &nbsp; Desktop a38dfac &nbsp; / &nbsp; Pi source: see Pi/REVISION.txt &nbsp; / &nbsp; VIO 65d276a</footer>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+function show(reports){
+ const rows=new Map(),alerts=[];
+ for(const data of reports){
+  if(data?.version!=='CHN-1.2'||!['pi','laptop'].includes(data.kind)||!Array.isArray(data.attempts)||!data.attempts.length||data.attempts.length>78)throw Error('Use the two summaries created with session.py collect of kit 1.2.');
+  for(const a of data.attempts){
+    if(!/^[123][A-Z]$/.test(a.case)||!Array.isArray(a.review)||!a.metrics||typeof a.metrics!=='object')throw Error('Malformed attempt');
+    let pair=rows.get(a.case)||{};
+    if(pair[data.kind])throw Error('Repeated attempt '+a.case+' in '+data.kind+' reports. Review one batch at a time.');
+    pair[data.kind]=a;rows.set(a.case,pair);
+  }
+ }
+ const el=document.createElement('table');
+ function row(items,tag='td'){let tr=el.insertRow();for(const v of items){let cell=document.createElement(tag);cell.textContent=v;tr.append(cell)}}
+ row(['Case','Camera','FPS','Missed %','Missed twice+','Longest miss ms','Losses','Result age p95 ms','Gaps >300 ms','Peak °C','ReID ms','VIO p95 ms','Est. >700 ms','Review'],'th');
+ const fmt=x=>Number.isFinite(x)?Math.round(x*10)/10:'—';
+ for(const [id,{pi,laptop}] of [...rows].sort(([a],[b])=>a.localeCompare(b))){
+   const m=pi?.metrics||{},c=laptop?.metrics||{},flags=[...(pi?.review||[]),...(laptop?.review||[])];
+   if(!pi)flags.push('missing Pi summary');
+   if(id[0]==='3'&&!laptop)flags.push('missing laptop estimate');
+   if(!Number.isFinite(m.fps)||!Number.isFinite(m.gaps)||!Number.isFinite(m.peak_c))flags.push('missing measurements');
+   if(id[0]==='3'&&(!Number.isFinite(m.vio_p95_ms)||!Number.isFinite(c.over_700_ms)))flags.push('missing VIO or click data');
+   row([id,pi?.camera||'—',fmt(m.fps),fmt(m.missed_pct),fmt(m.double_misses),fmt(m.longest_missed_ms),fmt(m.losses),fmt(m.result_p95_ms),fmt(m.gaps),fmt(m.peak_c),fmt(m.reid_ms),fmt(m.vio_p95_ms),fmt(c.over_700_ms),flags.length?flags.join(' · ').replaceAll('_',' '):'Recorded']);
+ }
+ for(const n of '123'){
+  const count=[...rows.entries()].filter(([k,v])=>k[0]===n&&v.pi).length;
+  if(count<3)alerts.push('Case '+n+' has '+count+' of 3 Pi attempts');
+ }
+ $('status').textContent=alerts.join(' • ')||'All three groups have at least three Pi entries. Check each row for gaps and incomplete tests.';
+ $('results').replaceChildren(el);
+}
+$('pick').onchange=async e=>{
+ try{
+  const files=[...e.target.files];if(!files.length)return;
+  if(files.length>8||files.some(f=>f.size>1000000))throw Error('Choose only small JSON reports.');
+  show(await Promise.all(files.map(async f=>JSON.parse(await f.text()))));
+ }catch(err){$('results').replaceChildren();$('status').textContent=err instanceof SyntaxError?'Invalid JSON':err.message}
+ e.target.value='';
+};
+</script></body></html>
