@@ -537,9 +537,10 @@ class TargetSync{
     if(!ok){if(p.vehicle)this.cancelled=p.key;this.failures++;return false;}
     this.acked={key:p.key,t:now};return true;
   }
-  // The camera on the vehicle is on this person now and is not waiting for a click.
+  // The camera on the vehicle is on this person because an operator chose them, and is not waiting
+  // for a click. The lock alone does not say so: before any click it is the best person in view.
   following(s,id){const d=s?.stats?.identity;
-    return s?.stats?.capabilities?.mount==='vehicle'&&s.lock?.id===id&&d?.needs_operator!==true;}
+    return s?.stats?.capabilities?.mount==='vehicle'&&s.lock?.id===id&&d?.target===id&&d.needs_operator!==true;}
   // 'idle' | 'unsynced' | 'pending' | 'synced' | 'displaced' | 'cancelled'
   status(s,id,now){
     if(id===null||id===undefined)return 'idle';

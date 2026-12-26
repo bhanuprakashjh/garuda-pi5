@@ -147,16 +147,19 @@ test('after a detector or camera restart the old number is not selected again',(
 
 // ---- a camera on a vehicle: one click, one frame ---------------------------------------------------
 const aboard=(seq,ids,over={})=>{const s=state(ids,over);s.frame={...s.frame,seq};s.stats={...s.stats,capabilities:{mount:'vehicle'}};return s;};
+// The operator's selection is this person: what the detector publishes with and without re-ID.
+const chosen=(s,id=9)=>{s.lock={id,coasting:!!s.tracks.find(t=>t.id===id)?.coasting};
+  s.stats.identity=block({target:id,confirmed:!s.lock.coasting,state:s.lock.coasting?'searching':'tracking',needs_operator:false});return s;};
 test('a double click is not reported as refused when the camera took the first one',()=>{
   const y=new TargetSync();y.forget(aboard(10,[9]),9);
   const first=y.next(aboard(10,[9]),9,0);y.forget(aboard(11,[9]),9);                  // second click before the reply
   assert.equal(y.done(first.token,true,40),false);
   const second=y.next(aboard(12,[9]),9,200);assert.equal(second.clickSeq,11);y.done(second.token,false,240);
-  assert.equal(y.status(aboard(13,[9],{lock:{id:9}}),9,300),'synced');
-  assert.equal(y.status(aboard(13,[9],{lock:{id:7}}),9,300),'cancelled');               // the camera is on somebody else
+  assert.equal(y.status(chosen(aboard(13,[9])),9,300),'synced');
+  assert.equal(y.status(chosen(aboard(13,[9]),7),9,300),'cancelled');               // the camera is on somebody else
   const lost=aboard(14,[9],{lock:{id:9}});lost.stats.identity=block({target:9});
   assert.equal(y.status(lost,9,300),'cancelled');                                        // on them, but waiting for a click
-  y.next(aboard(13,[9],{lock:{id:9}}),9,310);                                            // the page saw the camera follow
+  y.next(chosen(aboard(13,[9])),9,310);                                            // the page saw the camera follow
   assert.notEqual(y.status(lost,9,9000),'cancelled');                                    // a later loss is a loss, not an old refusal
 });
 test('a refused click is shown as not accepted, never as the selected person',()=>{
@@ -184,10 +187,24 @@ test('a click in a missed frame is refused at once and never passed on to whoeve
     assert.equal(r.id,9);if(mount==='vehicle')assert.equal(r.clickSeq,90);                   // a click on somebody visible counts
   }
 });
+// Before any click the detector already locks onto the best person in view. That is not a selection:
+// the vehicle does not turn for it, and the identity block names no target.
+test('the first click, refused, is reported even when the camera had that person highlighted by itself',()=>{
+  for(const identity of [undefined,null,block({target:null,state:'idle',needs_operator:false})]){
+    const own={lock:{id:9,coasting:false}},on=s=>{s.stats.identity=identity;return s;};
+    const y=new TargetSync();y.forget(on(missedAt(11,9,own)),9);
+    assert.equal(y.status(on(missedAt(11,9,own)),9,60),'cancelled');
+    assert.equal(y.next(on(aboard(12,[9],own)),9,120),null);assert.equal(y.status(on(aboard(12,[9],own)),9,130),'cancelled');
+    const z=new TargetSync();z.forget(on(aboard(11,[9],own)),9);z.click={key:z.key(on(aboard(11,[9],own)),9),seq:1};
+    const q=z.next(on(aboard(11,[9],own)),9,0);z.done(q.token,false,20);          // the camera refused it
+    assert.equal(z.status(on(aboard(12,[9],own)),9,60),'cancelled');
+  }
+});
 test('a click in a missed frame on the person already followed neither sends nor reports anything',()=>{
-  const y=new TargetSync(),lock={lock:{id:9}};y.forget(missedAt(11,9,lock),9);
-  assert.equal(y.next(missedAt(11,9,lock),9,60),null);assert.equal(y.next(aboard(12,[9],lock),9,120),null);
-  assert.equal(clickStatus(y.status(aboard(12,[9],lock),9,130),9),null);
+  const y=new TargetSync();y.forget(chosen(missedAt(11,9)),9);
+  assert.equal(clickStatus(y.status(chosen(missedAt(11,9)),9,30),9),null);
+  assert.equal(y.next(chosen(missedAt(11,9)),9,60),null);assert.equal(y.next(chosen(aboard(12,[9])),9,120),null);
+  assert.equal(clickStatus(y.status(chosen(aboard(12,[9])),9,130),9),null);
 });
 test('how recently somebody was seen is forgotten with a camera or detector restart',()=>{
   const y=new TargetSync(),s=missedAt(11,9);y.note(aboard(10,[9]),0);assert.equal(y.recent(s,9,300),true);assert.equal(y.recent(s,9,301),false);
