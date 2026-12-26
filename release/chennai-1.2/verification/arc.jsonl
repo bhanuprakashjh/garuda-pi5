@@ -1,0 +1,10 @@
+{"speed": 0.7, "cap": 0.25, "delay_fraction": 0, "miss_fraction": 0.1, "runs": 20, "lost": 0, "median_peak_deg": 13.6}
+{"speed": 0.7, "cap": 0.25, "delay_fraction": 0.1, "miss_fraction": 0.1, "runs": 20, "lost": 0, "median_peak_deg": 15.2}
+{"speed": 1.2, "cap": 0.25, "delay_fraction": 0, "miss_fraction": 0.1, "runs": 20, "lost": 20, "median_peak_deg": 38.7}
+{"speed": 1.2, "cap": 0.25, "delay_fraction": 0.1, "miss_fraction": 0.1, "runs": 20, "lost": 20, "median_peak_deg": 39.0}
+{"speed": 1.2, "cap": 0.4, "delay_fraction": 0, "miss_fraction": 0.1, "runs": 20, "lost": 0, "median_peak_deg": 25.8}
+{"speed": 1.2, "cap": 0.4, "delay_fraction": 0.1, "miss_fraction": 0.1, "runs": 20, "lost": 2, "median_peak_deg": 32.2}
+{"speed": 1.2, "cap": 0.5, "delay_fraction": 0, "miss_fraction": 0.1, "runs": 20, "lost": 0, "median_peak_deg": 22.7}
+{"speed": 1.2, "cap": 0.5, "delay_fraction": 0.1, "miss_fraction": 0.1, "runs": 20, "lost": 0, "median_peak_deg": 25.2}
+{"speed": 1.5, "cap": 0.5, "delay_fraction": 0, "miss_fraction": 0.1, "runs": 20, "lost": 3, "median_peak_deg": 31.9}
+{"speed": 1.5, "cap": 0.5, "delay_fraction": 0.1, "miss_fraction": 0.1, "runs": 20, "lost": 14, "median_peak_deg": 38.7}

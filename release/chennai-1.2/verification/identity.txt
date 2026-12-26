@@ -1,0 +1,16 @@
+people returning                         right     wrong  offers R  offers W  rejected   of 300
+selected, same ID                            0         0       209         0         0
+selected, new ID                             0         0       209         0         0
+stranger, same ID                            0         0         0         0         0
+stranger, new ID                             0         0         0         0         0
+similar person, same ID                      0         0         0         0         0
+similar person, new ID                       0         0         0         0         0
+stranger same ID + selected new ID           0         0       192         0         0
+selected same ID + stranger                  0         0       178         0         0
+selected same ID + lookalike                 0         0        50         0         0
+selected new ID + lookalike                  0         0        50         0         0
+lookalike alone, new ID                      0         0         0       173         0
+lookalike alone, same ID                     0         0         0       173         0
+brief: selected, same ID                   143         0        69         0         0
+brief: stranger, same ID                     0         0         0         0         0
+brief: lookalike, same ID                    0       128         0        57         0

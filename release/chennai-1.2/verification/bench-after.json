@@ -1,0 +1,68 @@
+{
+  "control": {
+    "received": 2700,
+    "inference_span": 2700,
+    "longest_gap_ms": 66.67,
+    "followed": 2700,
+    "miss_pct": 10.0,
+    "repeated": 0,
+    "losses": 0,
+    "flags": []
+  },
+  "omitted_misses": {
+    "received": 2430,
+    "inference_span": 2700,
+    "longest_gap_ms": 133.33,
+    "followed": 2430,
+    "miss_pct": null,
+    "repeated": null,
+    "losses": 0,
+    "flags": [
+      "incomplete_event_stream"
+    ]
+  },
+  "isolated_misses": {
+    "received": 2700,
+    "inference_span": 2700,
+    "longest_gap_ms": 66.67,
+    "followed": 2700,
+    "miss_pct": 0.07407407407407407,
+    "repeated": 0,
+    "losses": 0,
+    "flags": []
+  },
+  "omitted_success": {
+    "received": 2699,
+    "inference_span": 2700,
+    "longest_gap_ms": 133.33,
+    "followed": 2699,
+    "miss_pct": null,
+    "repeated": null,
+    "losses": 0,
+    "flags": [
+      "incomplete_event_stream"
+    ]
+  },
+  "one_frame_of_selection": {
+    "received": 2700,
+    "inference_span": 2700,
+    "longest_gap_ms": 66.67,
+    "followed": 1,
+    "miss_pct": null,
+    "repeated": null,
+    "losses": 0,
+    "flags": [
+      "partial_target_coverage"
+    ]
+  },
+  "normal_capture_skips": {
+    "received": 2700,
+    "inference_span": 2700,
+    "longest_gap_ms": 66.67,
+    "followed": 2700,
+    "miss_pct": 0.0,
+    "repeated": 0,
+    "losses": 0,
+    "flags": []
+  }
+}

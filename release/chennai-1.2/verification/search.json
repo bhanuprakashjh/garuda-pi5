@@ -1,0 +1,47 @@
+{
+  "passive": {
+    "trials": 90,
+    "losses": 90,
+    "proposed": 0,
+    "resumed": 0,
+    "median_s_to_proposal": null,
+    "settled": 0
+  },
+  "sweep_65": {
+    "trials": 90,
+    "losses": 90,
+    "proposed": 54,
+    "resumed": 54,
+    "median_s_to_proposal": 3.8,
+    "settled": 54
+  },
+  "sweep_90": {
+    "trials": 90,
+    "losses": 90,
+    "proposed": 90,
+    "resumed": 90,
+    "median_s_to_proposal": 4.87,
+    "settled": 90
+  },
+  "negative_cases": {
+    "trials": 20,
+    "holds": 20,
+    "incorrect_suggestions": 2,
+    "resumed": 0
+  },
+  "varied_passive": {
+    "trials": 40,
+    "losses": 40,
+    "resumed": 0,
+    "settled": 0
+  },
+  "varied_search": {
+    "trials": 40,
+    "losses": 40,
+    "resumed": 31,
+    "settled": 31
+  },
+  "max_travel_while_lost_m": 0.0,
+  "max_search_yaw_deg": 138.32
+}
+{'test': 'search', 'start_c': 63.35, 'peak_c': 72.7, 'end_c': 71.05, 'throttle': 'throttled=0x0', 'wall_s': 66.39, 'exit': 0}
