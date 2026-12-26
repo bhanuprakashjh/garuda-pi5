@@ -127,3 +127,47 @@ def test_refuses_while_the_booth_bridge_runs(server, tmp_path):
             m.run(server, "x", 2, tmp_path / "x")
     finally:
         p.kill(); p.wait()
+
+
+# ---- how well the detector holds on to the selected person ---------------------------------------
+def held(i, seen=True, asks=False, target=1, **over):
+    """Frame i of a 10 frames/s camera whose results arrive 90 ms after the picture."""
+    return dict(frame(1. + i * .1, i, age=90.), capture_ns=int(i * 1e8), target=target, target_seen=seen, asks=asks, **over)
+
+
+def test_misses_are_counted_only_while_somebody_is_followed():
+    rows = [held(0, target=None, seen=False), held(1), held(2, seen=False), held(3), held(4), held(5, seen=False),
+            held(6, seen=False), held(7), held(8, seen=False, asks=True), held(9, seen=False, asks=True)]
+    f = m.follow(rows)
+    assert f["followed"] == 7 and f["missed"] == 3 and f["missed_pct"] == pytest.approx(100 * 3 / 7)
+    assert f["misses_in_a_row"] == {"1": 1, "2": 1} and f["longest_missed_ms"] == pytest.approx(300)
+    assert f["losses"] == 1
+
+
+def test_a_miss_that_ends_in_a_loss_or_a_restart_is_not_joined_to_the_next_one():
+    rows = [held(0), held(1, seen=False), held(2, seen=False, asks=True), held(3), held(4, seen=False),
+            dict(held(5), epoch="e:1"), dict(held(6, seen=False), epoch="e:1"), dict(held(7), epoch="e:1")]
+    f = m.follow(rows)
+    assert f["missed"] == 3 and f["misses_in_a_row"] == {"1": 3} and f["losses"] == 1
+    assert f["longest_missed_ms"] == pytest.approx(200)
+
+
+def test_the_age_of_a_result_is_taken_when_it_first_arrives():
+    rows = [held(0), dict(held(0), recv=1.05, age_ms=140.), held(1), held(2)]
+    assert m.follow(rows)["result_age_ms"] == dict(median=90., p95=90., max=90.)
+
+
+def test_nobody_followed_gives_no_rate_instead_of_zero():
+    f = m.follow([held(0, target=None, seen=False)])
+    assert f["followed"] == 0 and f["missed_pct"] is None and f["longest_missed_ms"] is None
+    assert m.follow([])["result_age_ms"]["p95"] is None
+
+
+def test_the_state_of_the_selected_person_is_read_from_the_published_result():
+    s = dict(frame=dict(seq=4, epoch="e:0"), age_ms=80, tracks=[dict(id=7, label="person", coasting=True), dict(id=8, label="person", coasting=False)],
+             stats=dict(instance="p", inferences=40, identity=dict(target=7, confirmed=False, needs_operator=False)))
+    r = m.observed(s, 2.)
+    assert (r["target"], r["target_seen"], r["asks"], r["person"], r["recv"]) == (7, False, False, True, 2.)
+    s["tracks"][0]["coasting"] = False
+    assert m.observed(s, 2.)["target_seen"] is True
+    assert m.observed(dict(frame=dict(seq=1, epoch="e:0")), 1.)["target"] is None

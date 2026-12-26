@@ -38,6 +38,17 @@ def get(base, path="/api/state", timeout=3):
         return json.load(r)
 
 
+def observed(s, now):
+    """What the measurements need from one published result."""
+    stats, frame, tracks = s.get("stats") or {}, s["frame"], s.get("tracks") or []
+    who, reid = stats.get("identity") or {}, stats.get("reid") or {}
+    seen = {t.get("id") for t in tracks if t.get("label") == "person" and not t.get("coasting")}
+    return dict(recv=now, seq=frame["seq"], epoch=frame["epoch"], age_ms=s.get("age_ms"), instance=stats.get("instance"),
+                capture_ns=frame.get("capture_host_ns"), done=stats.get("inferences"), crops=reid.get("crops"), reid_ms=reid.get("ms"),
+                person=bool(seen), selected=bool(who.get("confirmed")), target=who.get("target"),
+                target_seen=who.get("target") is not None and who["target"] in seen, asks=bool(who.get("needs_operator")))
+
+
 def watch(base, stop, rows, clock=time.monotonic):
     """Every result the service publishes, with its arrival time here."""
     while not stop.is_set():
@@ -48,9 +59,7 @@ def watch(base, stop, rows, clock=time.monotonic):
                         return
                     if line.startswith(b"data: "):
                         s, now = json.loads(line[6:]), clock()
-                        rows.append(dict(recv=now, seq=s["frame"]["seq"], epoch=s["frame"]["epoch"], age_ms=s.get("age_ms"),
-                                         instance=(s.get("stats") or {}).get("instance"),
-                                         reid_ms=((s.get("stats") or {}).get("reid") or {}).get("ms")))
+                        rows.append(observed(s, now))
         except (OSError, ValueError, KeyError):
             stop.wait(.5)
 
@@ -76,9 +85,57 @@ def frame_gaps(rows):
         if (a["instance"], a["epoch"]) != (b["instance"], b["epoch"]):
             restarts += 1
             continue
-        gaps.append((b["recv"] - a["recv"]) * 1000 - b["age_ms"] + a["age_ms"])
+        if num(a.get("capture_ns")) is not None and num(b.get("capture_ns")) is not None:
+            gaps.append((b["capture_ns"] - a["capture_ns"]) / 1e6)
+        else:
+            gaps.append((b["recv"] - a["recv"]) * 1000 - b["age_ms"] + a["age_ms"])
     return dict(frames=len(frames), restarts=restarts, median_ms=pct(gaps, .5), p95_ms=pct(gaps, .95),
                 max_ms=max(gaps) if gaps else None, over_300_ms=sum(g > GAP_MS for g in gaps))
+
+
+def follow(rows):
+    """How well the detector holds on to the selected person who stays in the picture. A miss is a
+    frame without them while the camera still follows them; one longer than the camera tolerates is a
+    loss, which costs the operator a click. Two misses in a row matter with re-ID: the camera
+    then checks who came back before it turns again."""
+    frames, runs, losses, longest, followed = distinct(rows), {}, 0, None, 0
+    start = previous = None                             # last frame that showed the person; the frame before
+    run = 0                                             # misses since then
+
+    def taken(r):
+        return r["capture_ns"] / 1e6 if num(r.get("capture_ns")) is not None else r["recv"] * 1000 - r["age_ms"]
+
+    def close(end):
+        nonlocal run, longest
+        if run:
+            runs[str(run)] = runs.get(str(run), 0) + 1
+            if start is not None:
+                longest = max(longest or 0., taken(end) - taken(start))
+        run = 0
+    for r in frames:
+        if previous is not None and any(r.get(k) != previous.get(k) for k in ("instance", "epoch", "target")):
+            close(previous)
+            start = previous = None
+        if r.get("target") is None or r.get("asks"):
+            if previous is not None and previous.get("target") is not None and not previous.get("asks"):
+                losses += 1
+                close(r)
+            start = None
+        else:
+            followed += 1
+            if r["target_seen"]:
+                close(r)
+                start = r
+            else:
+                run += 1
+        previous = r
+    if previous is not None:
+        close(previous)
+    missed = sum(int(k) * n for k, n in runs.items())
+    ages = [r["age_ms"] for r in frames]
+    return dict(followed=followed, missed=missed, missed_pct=100 * missed / followed if followed else None,
+                misses_in_a_row=runs, longest_missed_ms=longest, losses=losses,
+                result_age_ms=dict(median=pct(ages, .5), p95=pct(ages, .95), max=max(ages) if ages else None))
 
 
 def click_age(rows, round_trips_ms):
@@ -171,7 +228,12 @@ def run(base, label, seconds, out, command=None, interval=1.):
     events = settled(events)
     (out / "events.jsonl").write_text("".join(json.dumps(r) + "\n" for r in events))
     reid = [r["reid_ms"] for r in events if num(r["reid_ms"]) is not None]
-    result = dict(label=label, seconds=seconds, soak=soak, frame_gaps=frame_gaps(events), workload=work,
+    frames = distinct(events)
+    seen = dict(duration_s=round(frames[-1]["recv"] - frames[0]["recv"], 2) if frames else 0,
+                with_person=sum(bool(r.get("person")) for r in frames),
+                with_selection=sum(bool(r.get("selected")) for r in frames),
+                four_crops=sum(r.get("crops") == 4 for r in frames), follow=follow(events))
+    result = dict(label=label, seconds=seconds, observed=seen, soak=soak, frame_gaps=frame_gaps(events), workload=work,
                   reid_ms=pct(reid, .5), memory_free_min_mb=min((f for f in free if f is not None), default=None))
     (out / "load.json").write_text(json.dumps(result, indent=1) + "\n")
     return result
@@ -189,7 +251,10 @@ def click(base, seconds, out=None):
             pass
         time.sleep(.5)
     stop.set()
-    result = dict(base=base, seconds=seconds, **click_age(settled(rows), rtt))
+    usable = settled(rows)
+    result = dict(base=base, seconds=seconds, rtt_samples=len(rtt),
+                  observed_s=round(usable[-1]["recv"]-usable[0]["recv"],2) if usable else 0,
+                  **click_age(usable, rtt))
     if out:
         Path(out).write_text(json.dumps(result, indent=1) + "\n")
     return result
