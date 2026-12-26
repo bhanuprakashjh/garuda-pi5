@@ -208,10 +208,21 @@ def test_a_missed_frame_says_whether_the_person_is_still_held():
         assert lost(bad) is True
 
 
+def test_detector_and_bridge_use_the_same_limit_for_a_turn_without_the_person():
+    import inspect
+    from live_onboard import MAX_UNSEEN_MS
+    from onboard_command import OnboardConfig
+    assert inspect.signature(fresh_onboard).parameters["unseen_limit_ms"].default == MAX_UNSEEN_MS == OnboardConfig().bridge_ms == 150
+
+
 def test_the_age_of_a_command_counts_from_when_the_person_was_seen():
-    block = {"valid": True, "reason": "turning on", "yaw_rate": 0.2, "forward_vel": 0.0, "unseen_ms": 130.0}
-    assert fresh_onboard(block, 260, 400)["valid"] is True
-    assert fresh_onboard(block, 280, 400)["valid"] is False
+    block = {"valid": True, "reason": "turning on", "yaw_rate": 0.2, "forward_vel": 0.0, "unseen_ms": 67.0,
+             "command_age_ms": 90.0}
+    assert fresh_onboard(block, 172, 400)["valid"] is True                 # 82 ms after it was made
+    late = fresh_onboard(block, 174, 400)
+    assert late["valid"] is False and late["yaw_rate"] == 0.0
+    assert fresh_onboard(dict(block, command_age_ms=335.0), 340, 400)["valid"] is False    # and never beyond the age limit
+    assert fresh_onboard(dict(block, command_age_ms=None), 100, 400)["valid"] is False
 
 
 def test_published_command_does_not_outlive_its_frame():

@@ -252,8 +252,15 @@ def test_nothing_is_bridged_before_the_person_was_followed_or_after_a_reset():
     assert not f.step(missed(), t + FRAME)["valid"]
 
 
-def test_the_bridge_counts_from_when_the_person_was_seen_not_from_when_the_frame_was_handled():
+def test_the_bridge_counts_capture_time_and_handling_time_whichever_is_longer():
     f = OnboardFollower()
     t, _ = turning(f)                                          # frames 80 ms old
-    assert f.step(missed(age_ms=20), t + FRAME)["unseen_ms"] == pytest.approx(FRAME * 1000 + 60)
-    assert not f.step(missed(age_ms=20), t + 2 * FRAME)["valid"]           # 193 ms since they were seen
+    out = f.step(missed(age_ms=20), t + FRAME)
+    assert out["unseen_ms"] == pytest.approx(FRAME * 1000 + 60) and out["command_age_ms"] == 20
+    assert not f.step(missed(age_ms=20), t + 2 * FRAME)["valid"]           # captured 193 ms after they were seen
+    f = OnboardFollower()
+    t, _ = turning(f)
+    assert f.step(missed(age_ms=130), t + .12)["unseen_ms"] == pytest.approx(120)     # captured 70 ms later, handled 120 ms later
+    f = OnboardFollower()
+    t, _ = turning(f)
+    assert not f.step(missed(age_ms=180), t + .17)["valid"]                # the detector itself was late

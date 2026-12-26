@@ -68,14 +68,19 @@ def onboard_obs(tracks_full, lock_id, coasting, frame_w, frame_h, age_ms, identi
             "range_source": source, "stereo": stereo if source == "stereo" else None}
 
 
-def fresh_onboard(block, age_ms, limit_ms):
+def fresh_onboard(block, age_ms, limit_ms, unseen_limit_ms=150.0):
     """The published command must not outlive its frame: once the frame is older than the
-    command's own age limit, readers get a HOLD instead of the last speeds. For a turn that goes
-    on through a missed detection the age counts from the frame in which the person was seen."""
+    command's own age limit, readers get a HOLD instead of the last speeds. A turn that goes
+    on through a missed detection ends unseen_limit_ms after the last command that saw the person,
+    also when no newer frame arrives, and its age counts from the frame that showed them."""
     if block is None:
         return None
     out = dict(block, transmit=False)
-    if not isinstance(age_ms, (int, float)) or age_ms + (block.get("unseen_ms") or 0.0) > limit_ms:
+    unseen, made = block.get("unseen_ms"), block.get("command_age_ms")
+    stale = not isinstance(age_ms, (int, float)) or age_ms + (unseen or 0.0) > limit_ms
+    if unseen is not None and not stale:
+        stale = not isinstance(made, (int, float)) or unseen + max(0.0, age_ms - made) > unseen_limit_ms
+    if stale:
         out.update(valid=False, reason="stale frame", yaw_rate=0.0, forward_vel=0.0, vertical_vel=0.0,
                    forward_reason="hold", range_m=None)
     return out

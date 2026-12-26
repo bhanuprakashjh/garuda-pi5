@@ -49,7 +49,7 @@ class OnboardConfig:
     max_yaw_accel: float = 1.5         # rad/s^2
     min_confidence: float = 0.35
     max_age_ms: float = 400.0
-    bridge_ms: float = 150.0           # a turn goes on this long after the person was last seen
+    bridge_ms: float = 150.0           # a turn goes on this long after the last command that saw the person
     min_height_frac: float = 0.08
     max_height_frac: float = 0.95
 
@@ -142,7 +142,8 @@ class OnboardFollower:
 
     One exception: detectors miss a person now and then for a frame or two. While the caller says
     the identity is still held (`identity_lost` False), such a frame repeats the last turn, marked
-    with `unseen_ms`, until `bridge_ms` after the person was last seen. Never forward motion."""
+    with `unseen_ms`, until `bridge_ms` after the last command that saw the person. Never forward
+    motion. `command_age_ms` lets every reader keep counting: the limit is on use, not on issue."""
 
     def __init__(self, cfg: OnboardConfig = OnboardConfig()):
         self.cfg = cfg
@@ -150,19 +151,20 @@ class OnboardFollower:
 
     def reset(self):
         self.yaw, self.forward, self.t = 0.0, 0.0, None
-        self.seen = self.tid = None                             # when, and who, was last really observed
+        # Who was last really observed, when that frame was captured, and when it was handled.
+        self.tid = self.seen = self.handled = None
 
     def _missed(self, obs, out, t_s):
         """The last turn again, for a frame that only failed to detect the followed person; else None."""
         if (self.seen is None or not obs["target"] or not obs["target"].get("coasting")
                 or out["target_id"] != self.tid or obs.get("identity_lost") is not False):
             return None
-        unseen_ms = (t_s - self.seen) * 1000.0 - obs["age_ms"]
+        unseen_ms = max((t_s - self.seen) * 1000.0 - obs["age_ms"], (t_s - self.handled) * 1000.0)
         if not 0.0 < unseen_ms <= self.cfg.bridge_ms:
             return None
         self.t, self.forward = t_s, 0.0
         return dict(out, valid=True, reason="selected person missed in this frame, turn continues", yaw_rate=self.yaw,
-                    forward_reason="person not seen in this frame", unseen_ms=unseen_ms)
+                    forward_reason="person not seen in this frame", unseen_ms=unseen_ms, command_age_ms=obs["age_ms"])
 
     def step(self, obs: dict, t_s: float) -> dict:
         out = command(obs, self.cfg)
@@ -175,7 +177,8 @@ class OnboardFollower:
         dt = 0.0 if self.t is None else t_s - self.t
         if dt < 0 or dt * 1000.0 > self.cfg.max_age_ms:
             self.yaw, self.forward, dt = 0.0, 0.0, 0.0
-        self.t, self.seen, self.tid = t_s, t_s - obs["age_ms"] / 1000.0, out["target_id"]
+        self.t = self.handled = t_s
+        self.seen, self.tid = t_s - obs["age_ms"] / 1000.0, out["target_id"]
         self.forward += _clamp(out["forward_vel"] - self.forward, -self.cfg.max_accel * dt, self.cfg.max_accel * dt)
         self.yaw += _clamp(out["yaw_rate"] - self.yaw, -self.cfg.max_yaw_accel * dt, self.cfg.max_yaw_accel * dt)
         if out["forward_reason"] != "ok":                      # no usable distance, or motion withheld:

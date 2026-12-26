@@ -14,7 +14,7 @@ from onboard_source import finite, horizontal
 
 
 MAX_AGE_MS = 400
-MAX_UNSEEN_MS = 150     # a turn may outlive the last sight of the person by this much, forward motion never
+MAX_UNSEEN_MS = 150     # a turn may outlive the last command that saw the person by this much, forward motion never
 
 
 def validate(snapshot, age_ms, progress_ms):
@@ -34,9 +34,12 @@ def validate(snapshot, age_ms, progress_ms):
         return None, 'Command frame or detector mismatch'
     # The camera computer declares a missed detection; the picture and identity must say the same.
     missed='unseen_ms' in o
-    if missed and (not finite(o['unseen_ms']) or not 0<o['unseen_ms']<=MAX_UNSEEN_MS or o.get('forward_vel')!=0):
-        return None, 'Command exceeds independent limits'
-    if missed and age_ms+o['unseen_ms']>MAX_AGE_MS:return None, 'Live command stale'
+    if missed:
+        unseen,made=o['unseen_ms'],o.get('command_age_ms')
+        if (not finite(unseen) or not 0<unseen<=MAX_UNSEEN_MS or not finite(made) or made<0 or o.get('forward_vel')!=0):
+            return None, 'Command exceeds independent limits'
+        # Counted here again, on this reader's own clock: a late delivery or a frozen stream ends the turn.
+        if unseen+max(progress_ms,age_ms-made)>MAX_UNSEEN_MS or unseen+age_ms>MAX_AGE_MS:return None, 'Live command stale'
     tid=o.get('target_id')
     if type(tid) is not int or lock.get('id')!=tid or lock.get('coasting') is not missed:
         return None, 'Camera selection mismatch'

@@ -548,6 +548,9 @@ def aboard(mono):
             time.sleep(max(0.0, (CLOCK["t"] or 0) + 1 / 15 - time.monotonic()))
             Page.n += 1
             assert published(g, push(g, "R", Page.n))
+            return self.look()
+
+        def look(self):
             with _urlopen(url + "/api/state", timeout=2) as r:
                 return _json.load(r)
 
@@ -611,7 +614,7 @@ def test_a_dropped_detection_or_two_resumes_without_the_operator(aboard, reid):
 
 @pytest.mark.parametrize("reid", [False, True])
 def test_the_turn_goes_on_through_a_missed_detection_and_the_bridge_accepts_it(aboard, reid):
-    """What the yaw bridge reads: one or two missed detections must not stop the turn, a third does."""
+    """What the yaw bridge reads: a missed detection must not stop the turn, a third in a row does."""
     from live_onboard import validate
     g, det, start = aboard
     det.people = [Det(x=960)]                            # well to the right: the vehicle is turning
@@ -621,12 +624,51 @@ def test_the_turn_goes_on_through_a_missed_detection_and_the_bridge_accepts_it(a
     det.empty = True
     seen = page.frames(4)
     det.empty = False
-    for s in seen[:2]:
-        o, why = validate(s, s["age_ms"], 0)
-        assert s["lock"]["coasting"] is True and why is None
-        assert o["target_id"] == tid and o["yaw_rate"] == pytest.approx(rate, abs=.02) and o["forward_vel"] == 0.0
+    s = seen[0]
+    o, why = validate(s, s["age_ms"], 0)
+    assert s["lock"]["coasting"] is True and why is None
+    assert o["target_id"] == tid and o["yaw_rate"] == pytest.approx(rate, abs=.02) and o["forward_vel"] == 0.0
     for s in seen[2:]:
         assert validate(s, s["age_ms"], 0)[0] is None and s["onboard"]["yaw_rate"] == 0.0
+
+
+def test_a_camera_that_freezes_on_a_missed_frame_does_not_keep_the_vehicle_turning(aboard):
+    """Review of 5d166f2: the last turn was still accepted 390 ms after the person was last seen."""
+    from fc_bridge import PiState
+    g, det, start = aboard
+    det.people = [Det(x=960)]
+    page, _ = start(False)
+    page.frames(10)
+    det.empty = True
+    s = page.frame()                                     # and no frame after this one
+    det.empty = False
+    assert s["onboard"]["valid"] and s["onboard"]["yaw_rate"] > 0.3
+    pi = PiState("http://127.0.0.1")                     # the bridge's own reader, its clock moved on by hand
+    pi.data, pi.received, pi.progress = s, 1.0, 1.0
+    since = lambda ms: pi.current(1.0 + ms / 1000)
+    from live_onboard import validate
+    used = s["onboard"]["unseen_ms"]
+    assert validate(*since(max(0.0, 140 - used - 10)))[0] is not None
+    assert not any(validate(*since(ms - used))[0] for ms in (151, 200, 300, 390))
+    time.sleep(.15)
+    later = page.look()                                  # the camera computer says so itself, whoever asks
+    assert later["frame"] == dict(s["frame"]) and later["onboard"]["valid"] is False and later["onboard"]["yaw_rate"] == 0.0
+
+
+@pytest.mark.parametrize("reid", [False, True])
+def test_a_click_on_a_frame_that_missed_the_person_selects_nobody_later(aboard, reid):
+    _, det, start = aboard
+    page, tid = start(reid)
+    det.empty = True
+    page.frames(6)                                       # a loss: from here only a click resumes
+    det.empty = False
+    assert page.frames(9)[-1]["stats"]["identity"]["needs_operator"]
+    det.empty = True
+    click = page.request(tid, page.frame())
+    det.empty = False
+    assert tid in visible(page.frame())                  # the number is back; nobody knows whether the person is
+    assert page.post(click) == {"ok": False, "reason": "fresh_click_required"}
+    assert not any(s["onboard"]["valid"] for s in page.frames(8))
 
 
 @pytest.mark.parametrize("reid", [False, True])

@@ -139,7 +139,7 @@ def test_late_feedback_error_cannot_invalidate_a_new_request():
 def missed(camera='cm3',**over):
     """The person was missed in this frame and the camera computer says so: only the turn goes on."""
     s=snapshot(5,1,'sim',camera);s['lock'].update(coasting=True);s['tracks'][0].update(coasting=True)
-    s['onboard'].update(forward_vel=0.,range_m=None,unseen_ms=67.);s['onboard'].update(over)
+    s['onboard'].update(forward_vel=0.,range_m=None,unseen_ms=67.,command_age_ms=95.);s['onboard'].update(over)
     s['stats']['identity']=dict(confirmed=False,state='searching',needs_operator=False,target=7,
         frame_seq=5,frame_epoch='camera-1',instance='pi-1')
     return s
@@ -155,7 +155,8 @@ def test_a_declared_missed_frame_keeps_only_the_turn(camera):
 
 @pytest.mark.parametrize('change',[
     lambda s:s['onboard'].update(unseen_ms=151.),lambda s:s['onboard'].update(unseen_ms=0.),
-    lambda s:s['onboard'].update(unseen_ms=math.nan),lambda s:s['onboard'].update(unseen_ms=True),
+    lambda s:s['onboard'].update(unseen_ms=math.nan),lambda s:s['onboard'].pop('command_age_ms'),
+    lambda s:s['onboard'].update(command_age_ms=math.nan),lambda s:s['onboard'].update(command_age_ms=-1.),lambda s:s['onboard'].update(unseen_ms=True),
     lambda s:s['onboard'].update(forward_vel=.1),lambda s:s['onboard'].update(forward_vel=-.1),
     lambda s:s['onboard'].update(yaw_rate=.51),lambda s:s['onboard'].pop('unseen_ms'),
     lambda s:s['lock'].update(coasting=False),lambda s:s['tracks'][0].update(coasting=False),
@@ -168,6 +169,20 @@ def test_a_missed_frame_is_refused_unless_every_part_agrees(change):
     s=missed();change(s);assert validate(s,100,20)[0] is None
 
 
+@pytest.mark.parametrize('age,progress,accepted',[
+    (100,5,True),(178,83,True),                     # 67 ms without the person when it was made, 83 ms since
+    (179,5,False),(100,84,False),                   # delivered late; no new frame since
+    (390,295,False),(95,0,True),(60,20,True)])      # a reader that knows only a smaller age relies on its own clock
+def test_a_turn_ends_150_ms_after_the_last_command_that_saw_the_person(age,progress,accepted):
+    assert (validate(missed(),age,progress)[0] is not None) is accepted
+
+
+def test_a_stream_that_freezes_on_a_missed_frame_stops_the_turn_and_one_that_freezes_on_a_seen_frame_keeps_the_general_limit():
+    turning=lambda s,age0:max(ms for ms in range(0,500) if validate(s,age0+ms,ms)[0] is not None)
+    assert turning(missed(),95)==83
+    assert turning(snapshot(),95)==305                                    # 400 ms old, as before
+
+
 def test_a_person_is_never_followed_on_an_observation_older_than_the_age_limit():
-    assert validate(missed(unseen_ms=140.),250,20)[0] is not None
-    assert validate(missed(unseen_ms=140.),270,20)[0] is None
+    assert validate(missed(unseen_ms=60.,command_age_ms=335.),340,5)[0] is not None
+    assert validate(missed(unseen_ms=60.,command_age_ms=335.),341,5)[0] is None
